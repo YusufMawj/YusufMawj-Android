@@ -265,9 +265,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Unsubscribed", Toast.LENGTH_SHORT).show();
             } else if (mode == 3 && pos < subLabels.size()) {
                 String nm = subLabels.get(pos);
-                List<String> names = plNames();
-                names.remove(nm);
-                savePlNames(names);
+                List<String> pln = plNames();
+                pln.remove(nm);
+                savePlNames(pln);
                 prefs.edit().remove("pl_" + nm).apply();
                 showPlaylists();
                 Toast.makeText(this, "Playlist deleted", Toast.LENGTH_SHORT).show();
