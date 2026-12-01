@@ -1,6 +1,18 @@
 package com.yusufmawj.app;
 
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Environment;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.HashSet;
+import java.util.Set;
+import org.schabi.newpipe.extractor.channel.ChannelInfo;
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo;
+import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler;
 import android.app.AlertDialog;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -64,9 +76,17 @@ public class MainActivity extends Activity {
     private FrameLayout playerBox;
     private PlayerView playerView;
     private TextView playerTitle;
+    private LinearLayout playerActions;
     private ExoPlayer player;
     private final List<StreamInfoItem> items = new ArrayList<>();
     private ResultAdapter adapter;
+    private SharedPreferences prefs;
+    private StreamInfo current;
+    private int mode = 0; // 0 search, 1 feed, 2 subs
+    private final List<String[]> subs = new ArrayList<>();
+    private ArrayAdapter<String> subAdapter;
+    private final List<String> subLabels = new ArrayList<>();
+    private final List<Boolean> newFlags = new ArrayList<>();
 
     private int dp(int v) {
         return (int) (v * getResources().getDisplayMetrics().density);
@@ -75,6 +95,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        prefs = getSharedPreferences("mawj", MODE_PRIVATE);
+        loadSubs();
         NewPipe.init(new AppDownloader(), Localization.fromLocale(Locale.getDefault()));
         buildUi();
         handleIntent();
@@ -113,6 +135,18 @@ public class MainActivity extends Activity {
         top.addView(about);
         root.addView(top);
 
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        String[] names = {"Search", "Feed", "Subscriptions"};
+        for (int k = 0; k < 3; k++) {
+            final int kk = k;
+            Button nb = new Button(this);
+            nb.setText(names[k]);
+            nb.setOnClickListener(v -> setMode(kk));
+            nav.addView(nb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        root.addView(nav);
+
         status = new TextView(this);
         status.setTextColor(Color.LTGRAY);
         status.setPadding(dp(4), dp(6), dp(4), dp(6));
@@ -123,7 +157,22 @@ public class MainActivity extends Activity {
         list.setDividerHeight(0);
         adapter = new ResultAdapter();
         list.setAdapter(adapter);
-        list.setOnItemClickListener((p, v, pos, id) -> play(items.get(pos).getUrl(), items.get(pos).getName()));
+        list.setOnItemClickListener((p, v, pos, id) -> {
+            if (mode == 2) {
+                openChannel(subs.get(pos)[0], subs.get(pos)[1]);
+            } else if (pos < items.size()) {
+                play(items.get(pos).getUrl(), items.get(pos).getName());
+            }
+        });
+        list.setOnItemLongClickListener((p, v, pos, id) -> {
+            if (mode == 2 && pos < subs.size()) {
+                subs.remove(pos);
+                saveSubs();
+                showSubs();
+                Toast.makeText(this, "Unsubscribed", Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        });
         root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         playerBox = new FrameLayout(this);
@@ -136,7 +185,24 @@ public class MainActivity extends Activity {
         playerTitle.setBackgroundColor(Color.parseColor("#88000000"));
         playerTitle.setPadding(dp(8), dp(4), dp(8), dp(4));
         playerBox.addView(playerTitle, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button bSub = new Button(this);
+        bSub.setText("Subscribe");
+        bSub.setOnClickListener(v -> subscribeCurrent());
+        Button bVid = new Button(this);
+        bVid.setText("Download video");
+        bVid.setOnClickListener(v -> downloadVideo());
+        Button bAud = new Button(this);
+        bAud.setText("Download audio");
+        bAud.setOnClickListener(v -> downloadAudio());
+        actions.addView(bSub, new LinearLayout.LayoutParams(0, -2, 1f));
+        actions.addView(bVid, new LinearLayout.LayoutParams(0, -2, 1.3f));
+        actions.addView(bAud, new LinearLayout.LayoutParams(0, -2, 1.3f));
+        playerActions = actions;
+        actions.setVisibility(View.GONE);
         root.addView(playerBox, new LinearLayout.LayoutParams(-1, dp(240)));
+        root.addView(actions);
 
         setContentView(root);
     }
@@ -165,10 +231,15 @@ public class MainActivity extends Activity {
         final String q = input.getText().toString().trim();
         if (q.isEmpty()) return;
         hideKeyboard();
+        if (q.contains("youtube.com/@") || q.contains("youtube.com/channel/") || q.contains("youtube.com/c/")) {
+            subscribeUrl(q);
+            return;
+        }
         if (q.contains("youtu.be/") || q.contains("youtube.com/")) {
             play(q, q);
             return;
         }
+        setModeQuiet(0);
         status.setText("Searching...");
         io.execute(() -> {
             try {
@@ -263,7 +334,9 @@ public class MainActivity extends Activity {
         player.prepare();
         player.setPlayWhenReady(true);
         playerTitle.setText(s.getName());
+        current = s;
         playerBox.setVisibility(View.VISIBLE);
+        playerActions.setVisibility(View.VISIBLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         status.setText("Playing (" + how + "): " + s.getName());
     }
@@ -280,6 +353,7 @@ public class MainActivity extends Activity {
         if (playerBox.getVisibility() == View.VISIBLE) {
             releasePlayer();
             playerBox.setVisibility(View.GONE);
+            playerActions.setVisibility(View.GONE);
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } else {
             super.onBackPressed();
@@ -299,8 +373,247 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    private void setModeQuiet(int m) {
+        mode = m;
+        list.setAdapter(m == 2 ? subAdapterGet() : adapter);
+    }
+
+    private ArrayAdapter<String> subAdapterGet() {
+        if (subAdapter == null) {
+            subAdapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, subLabels) {
+                @Override
+                public View getView(int pos, View cv, ViewGroup parent) {
+                    TextView tv = (TextView) super.getView(pos, cv, parent);
+                    tv.setTextColor(Color.WHITE);
+                    return tv;
+                }
+            };
+        }
+        return subAdapter;
+    }
+
+    private void setMode(int m) {
+        setModeQuiet(m);
+        if (m == 0) {
+            status.setText("Type a search or paste a YouTube link.");
+        } else if (m == 1) {
+            loadFeed();
+        } else {
+            showSubs();
+        }
+    }
+
+    private void loadSubs() {
+        subs.clear();
+        try {
+            JSONArray a = new JSONArray(prefs.getString("subs", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                subs.add(new String[]{o.getString("url"), o.getString("name")});
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void saveSubs() {
+        try {
+            JSONArray a = new JSONArray();
+            for (String[] s : subs) {
+                JSONObject o = new JSONObject();
+                o.put("url", s[0]);
+                o.put("name", s[1]);
+                a.put(o);
+            }
+            prefs.edit().putString("subs", a.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private boolean isSubscribed(String url) {
+        for (String[] s : subs) if (s[0].equals(url)) return true;
+        return false;
+    }
+
+    private void showSubs() {
+        subLabels.clear();
+        for (String[] s : subs) subLabels.add(s[1]);
+        subAdapterGet().notifyDataSetChanged();
+        status.setText(subs.isEmpty()
+                ? "No subscriptions yet. Open a video and tap Subscribe, or paste a channel link."
+                : subs.size() + " subscriptions. Tap to open, long-press to unsubscribe.");
+    }
+
+    private void subscribeCurrent() {
+        if (current == null || current.getUploaderUrl() == null || current.getUploaderUrl().isEmpty()) {
+            Toast.makeText(this, "Channel not available", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String u = current.getUploaderUrl();
+        if (isSubscribed(u)) {
+            Toast.makeText(this, "Already subscribed", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        subs.add(new String[]{u, current.getUploaderName()});
+        saveSubs();
+        Toast.makeText(this, "Subscribed to " + current.getUploaderName(), Toast.LENGTH_SHORT).show();
+    }
+
+    private void subscribeUrl(final String url) {
+        status.setText("Loading channel...");
+        io.execute(() -> {
+            try {
+                ChannelInfo ci = ChannelInfo.getInfo(ServiceList.YouTube, url);
+                final String u = ci.getUrl();
+                final String n = ci.getName();
+                runOnUiThread(() -> {
+                    if (!isSubscribed(u)) {
+                        subs.add(new String[]{u, n});
+                        saveSubs();
+                    }
+                    setModeQuiet(2);
+                    showSubs();
+                    status.setText("Subscribed to " + n);
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> status.setText("Channel failed: " + e));
+            }
+        });
+    }
+
+    private List<StreamInfoItem> channelVideos(String url, int max) throws Exception {
+        ChannelInfo ci = ChannelInfo.getInfo(ServiceList.YouTube, url);
+        List<StreamInfoItem> out = new ArrayList<>();
+        ListLinkHandler pick = null;
+        for (ListLinkHandler h : ci.getTabs()) {
+            if (h.getContentFilters().contains("videos")) {
+                pick = h;
+                break;
+            }
+        }
+        if (pick == null && !ci.getTabs().isEmpty()) pick = ci.getTabs().get(0);
+        if (pick == null) return out;
+        ChannelTabInfo ti = ChannelTabInfo.getInfo(ServiceList.YouTube, pick);
+        for (InfoItem it : ti.getRelatedItems()) {
+            if (it instanceof StreamInfoItem) {
+                out.add((StreamInfoItem) it);
+                if (out.size() >= max) break;
+            }
+        }
+        return out;
+    }
+
+    private void openChannel(final String url, final String name) {
+        status.setText("Loading " + name + "...");
+        io.execute(() -> {
+            try {
+                final List<StreamInfoItem> v = channelVideos(url, 30);
+                runOnUiThread(() -> {
+                    setModeQuiet(0);
+                    items.clear();
+                    items.addAll(v);
+                    adapter.notifyDataSetChanged();
+                    status.setText(name + ": " + v.size() + " videos");
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> status.setText("Channel failed: " + e));
+            }
+        });
+    }
+
+    private void loadFeed() {
+        if (subs.isEmpty()) {
+            items.clear();
+            adapter.notifyDataSetChanged();
+            status.setText("Feed is empty. Subscribe to channels first.");
+            return;
+        }
+        status.setText("Loading feed...");
+        items.clear();
+        newFlags.clear();
+        adapter.notifyDataSetChanged();
+        final List<String[]> copy = new ArrayList<>(subs);
+        final Set<String> seen = new HashSet<>(prefs.getStringSet("seen", new HashSet<String>()));
+        io.execute(() -> {
+            int done = 0;
+            Set<String> nowSeen = new HashSet<>(seen);
+            for (String[] sub : copy) {
+                try {
+                    final List<StreamInfoItem> v = channelVideos(sub[0], 4);
+                    final List<Boolean> fl = new ArrayList<>();
+                    for (StreamInfoItem it : v) {
+                        fl.add(!seen.contains(it.getUrl()) && !seen.isEmpty());
+                        nowSeen.add(it.getUrl());
+                    }
+                    runOnUiThread(() -> {
+                        if (mode != 1) return;
+                        items.addAll(v);
+                        newFlags.addAll(fl);
+                        adapter.notifyDataSetChanged();
+                    });
+                } catch (Throwable ignored) {
+                }
+                done++;
+                final int d = done;
+                runOnUiThread(() -> {
+                    if (mode == 1) status.setText("Feed: " + d + "/" + copy.size() + " channels");
+                });
+            }
+            prefs.edit().putStringSet("seen", nowSeen).apply();
+        });
+    }
+
+    private void download(String url, String filename, String mime, String label) {
+        try {
+            DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
+            r.addRequestHeader("User-Agent", AppDownloader.USER_AGENT);
+            r.setTitle(label);
+            r.setMimeType(mime);
+            r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename);
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            dm.enqueue(r);
+            Toast.makeText(this, "Download started: " + filename, Toast.LENGTH_LONG).show();
+        } catch (Throwable e) {
+            status.setText("Download failed: " + e);
+        }
+    }
+
+    private String safeName(String n) {
+        String r = n.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        return r.length() > 80 ? r.substring(0, 80) : r;
+    }
+
+    private void downloadVideo() {
+        if (current == null) return;
+        VideoStream best = null;
+        for (VideoStream v : current.getVideoStreams()) {
+            if (best == null || v.getHeight() > best.getHeight()) best = v;
+        }
+        if (best == null) {
+            status.setText("No single-file video stream available for this video (try Download audio).");
+            return;
+        }
+        String ext = best.getFormat() == MediaFormat.WEBM ? "webm" : "mp4";
+        download(best.getContent(), safeName(current.getName()) + " " + best.getHeight() + "p." + ext,
+                "video/" + ext, current.getName());
+    }
+
+    private void downloadAudio() {
+        if (current == null) return;
+        AudioStream best = null;
+        for (AudioStream a : current.getAudioStreams()) {
+            if (a.getFormat() != MediaFormat.M4A) continue;
+            if (best == null || a.getAverageBitrate() > best.getAverageBitrate()) best = a;
+        }
+        if (best == null) {
+            status.setText("No m4a audio stream available.");
+            return;
+        }
+        download(best.getContent(), safeName(current.getName()) + ".m4a", "audio/mp4", current.getName());
+    }
+
     private void showAbout() {
-        String t = "YusufMawj 0.1.0\n\n"
+        String t = "YusufMawj 0.2.0\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -351,10 +664,12 @@ public class MainActivity extends Activity {
             title = (TextView) h[1];
             sub = (TextView) h[2];
             StreamInfoItem it = getItem(pos);
-            title.setText(it.getName());
+            boolean isNew = mode == 1 && pos < newFlags.size() && newFlags.get(pos);
+            title.setText((isNew ? "[NEW] " : "") + it.getName());
             long d = it.getDuration();
             String dur = d > 0 ? String.format(Locale.US, "%d:%02d", d / 60, d % 60) : "live";
-            sub.setText(it.getUploaderName() + "  \u2022  " + dur);
+            String when = it.getTextualUploadDate() == null ? "" : "  \u2022  " + it.getTextualUploadDate();
+            sub.setText(it.getUploaderName() + "  \u2022  " + dur + when);
             img.setImageBitmap(null);
             final String turl = it.getThumbnails().isEmpty() ? null : it.getThumbnails().get(0).getUrl();
             img.setTag(turl);
