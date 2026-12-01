@@ -83,6 +83,10 @@ public class MainActivity extends Activity {
     private ExoPlayer player;
     private Player.Listener listener;
     private final List<View> chrome = new ArrayList<>();
+    private LinearLayout dlBar;
+    private Button dlViewBtn;
+    private android.widget.ProgressBar dlProgress;
+    private boolean dlCompact = false;
     private final List<Vid> items = new ArrayList<>();
     private String listKind = "search";
     private List<Vid> queue = new ArrayList<>();
@@ -226,6 +230,7 @@ public class MainActivity extends Activity {
         super.onPictureInPictureModeChanged(inPip, c);
         int vis = inPip ? View.GONE : View.VISIBLE;
         for (View v : chrome) v.setVisibility(vis);
+        if (dlBar != null) dlBar.setVisibility(vis == View.VISIBLE && mode == 4 ? View.VISIBLE : View.GONE);
         playerView.setUseController(!inPip);
         playerTitle.setVisibility(vis);
         playerActions.setVisibility(inPip || current == null ? View.GONE : View.VISIBLE);
@@ -333,6 +338,33 @@ public class MainActivity extends Activity {
             }
             return true;
         });
+        dlBar = new LinearLayout(this);
+        dlBar.setOrientation(LinearLayout.VERTICAL);
+        dlBar.setVisibility(View.GONE);
+        LinearLayout dlBtns = new LinearLayout(this);
+        dlBtns.setOrientation(LinearLayout.HORIZONTAL);
+        Button clr = new Button(this);
+        clr.setText("Clear all");
+        clr.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Clear all downloads?")
+                .setMessage("Remove every finished item from the list. Choose whether to delete the files too.")
+                .setPositiveButton("List only", (d1, w1) -> clearDownloads(false))
+                .setNeutralButton("List + files", (d1, w1) -> clearDownloads(true))
+                .setNegativeButton("Cancel", null).show());
+        dlBtns.addView(clr, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        dlViewBtn = new Button(this);
+        dlViewBtn.setText("View: detailed");
+        dlViewBtn.setOnClickListener(v -> {
+            dlCompact = !dlCompact;
+            dlViewBtn.setText(dlCompact ? "View: compact" : "View: detailed");
+            showDownloads();
+        });
+        dlBtns.addView(dlViewBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        dlBar.addView(dlBtns);
+        dlProgress = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        dlProgress.setMax(100);
+        dlProgress.setVisibility(View.GONE);
+        dlBar.addView(dlProgress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
+        root.addView(dlBar);
         root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         chrome.add(list);
 
@@ -629,6 +661,7 @@ public class MainActivity extends Activity {
 
     private void setModeQuiet(int m) {
         mode = m;
+        if (dlBar != null) dlBar.setVisibility(m == 4 && playerBox.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
         list.setAdapter(m >= 2 ? subAdapterGet() : adapter);
     }
 
@@ -1348,10 +1381,16 @@ public class MainActivity extends Activity {
         dls.clear();
         subLabels.clear();
         java.text.DateFormat df = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM);
+        int pct = 0;
+        boolean any = false;
         synchronized (active) {
             for (java.util.Map.Entry<String, String> e : active.entrySet()) {
                 dls.add(new String[]{e.getKey(), "", "", "", "", e.getValue()});
-                subLabels.add("\u23F3  " + e.getKey() + "\n" + e.getValue());
+                subLabels.add("\u23F3  " + e.getKey() + (dlCompact ? "  " : "\n") + e.getValue());
+                String sv = e.getValue();
+                if (sv.endsWith("%")) {
+                    try { pct = Math.max(pct, Integer.parseInt(sv.substring(0, sv.length() - 1))); any = true; } catch (Exception ignored2) { }
+                }
             }
         }
         try {
@@ -1363,13 +1402,41 @@ public class MainActivity extends Activity {
                 long size = o.optLong("size");
                 long t = o.optLong("time");
                 dls.add(new String[]{o.getString("name"), mime, o.getString("ref"), String.valueOf(size), String.valueOf(t), ""});
-                subLabels.add(icon + "  " + o.getString("name") + "\n" + sizeText(size)
+                subLabels.add(icon + "  " + o.getString("name") + (dlCompact ? "  " : "\n") + sizeText(size)
                         + (size > 0 ? "  \u2022  " : "") + (t > 0 ? df.format(new java.util.Date(t)) : "") + "  \u2022  100%");
             }
         } catch (Exception ignored) {
         }
+        if (dlProgress != null) {
+            dlProgress.setVisibility(any ? View.VISIBLE : View.GONE);
+            dlProgress.setProgress(pct);
+        }
         subAdapterGet().notifyDataSetChanged();
         status.setText(dls.isEmpty() ? "No downloads yet." : "Downloads (" + dls.size() + "). Tap an item for Open / Share / Delete.");
+    }
+
+    private void clearDownloads(boolean files) {
+        try {
+            JSONArray a = new JSONArray(prefs.getString("dls", "[]"));
+            if (files) {
+                for (int i = 0; i < a.length(); i++) {
+                    String ref = a.getJSONObject(i).optString("ref");
+                    try {
+                        if (ref.startsWith("content:")) getContentResolver().delete(Uri.parse(ref), null, null);
+                        else if (!ref.isEmpty()) new java.io.File(ref).delete();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            prefs.edit().putString("dls", "[]").apply();
+        } catch (Exception e) {
+            Toast.makeText(this, "Clear failed: " + e, Toast.LENGTH_LONG).show();
+        }
+        synchronized (active) {
+            java.util.Iterator<java.util.Map.Entry<String, String>> it = active.entrySet().iterator();
+            while (it.hasNext()) if (it.next().getValue().startsWith("FAILED")) it.remove();
+        }
+        showDownloads();
     }
 
     private void openDownload(final int pos) {
@@ -1520,7 +1587,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.4.1\n\n"
+        String t = "YusufMawj 0.4.2\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -1598,4 +1665,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-                            }
+                                }
