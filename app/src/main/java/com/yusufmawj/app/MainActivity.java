@@ -451,7 +451,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private static String dbg(String u) {
+    static String dbg(String u) {
         int i = u.indexOf("c=");
         String c = "?";
         if (i >= 0) {
@@ -461,7 +461,7 @@ public class MainActivity extends Activity {
         return "[client " + c + (u.contains("clen=") ? ", clen" : ", no-clen") + "]";
     }
 
-    private static String uaFor(String url) {
+    static String uaFor(String url) {
         if (url.contains("c=ANDROID")) return "com.google.android.youtube/19.28.35 (Linux; U; Android 14; GB) gzip";
         if (url.contains("c=IOS")) return "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)";
         return AppDownloader.USER_AGENT;
@@ -606,6 +606,8 @@ public class MainActivity extends Activity {
             playerBox.setVisibility(View.GONE);
             playerActions.setVisibility(View.GONE);
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else if (mode != 0) {
+            setMode(0);
         } else {
             super.onBackPressed();
         }
@@ -1277,4 +1279,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-                    }
+}
