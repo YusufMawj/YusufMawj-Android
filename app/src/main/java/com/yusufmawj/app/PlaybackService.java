@@ -11,7 +11,6 @@ import android.graphics.Bitmap;
 import android.os.Build;
 import android.os.IBinder;
 
-import androidx.annotation.Nullable;
 import androidx.media3.common.Player;
 import androidx.media3.ui.PlayerNotificationManager;
 
@@ -43,7 +42,6 @@ public class PlaybackService extends Service {
                         return PlayerHolder.title;
                     }
 
-                    @Nullable
                     @Override
                     public PendingIntent createCurrentContentIntent(Player player) {
                         Intent i = new Intent(PlaybackService.this, MainActivity.class);
@@ -52,13 +50,11 @@ public class PlaybackService extends Service {
                                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
                     }
 
-                    @Nullable
                     @Override
                     public CharSequence getCurrentContentText(Player player) {
                         return PlayerHolder.uploader;
                     }
 
-                    @Nullable
                     @Override
                     public Bitmap getCurrentLargeIcon(Player player,
                                                       PlayerNotificationManager.BitmapCallback cb) {
@@ -116,7 +112,6 @@ public class PlaybackService extends Service {
         super.onDestroy();
     }
 
-    @Nullable
     @Override
     public IBinder onBind(Intent intent) {
         return null;
