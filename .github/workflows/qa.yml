@@ -41,25 +41,35 @@ jobs:
         run: |
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as ET, os
-          def note(s): print("::notice::" + s.replace("\n", " | ")[:900])
+          def emit(title, lines):
+              if lines:
+                  print("::notice title=%s::%s" % (title, "%0A".join(l.replace("%", "pct").replace("\n", " | ")[:300] for l in lines)))
+          tests = []
           for f in sorted(glob.glob("app/build/test-results/**/*.xml", recursive=True) + glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True)):
               try:
                   r = ET.parse(f).getroot()
-              except Exception as e:
-                  note("unreadable " + f); continue
+              except Exception:
+                  tests.append("unreadable " + f); continue
+              kind = "UNIT" if "/test-results/" in f else "EMULATOR"
               for tc in r.iter("testcase"):
                   st = "PASS"; msg = ""
                   for k in tc:
-                      if k.tag in ("failure", "error"): st = "FAIL"; msg = (k.get("message") or k.text or "")[:300]
+                      if k.tag in ("failure", "error"): st = "FAIL"; msg = (k.get("message") or k.text or "")[:200]
                       if k.tag == "skipped": st = "SKIP"
-                  note("TEST %s.%s %s %s" % (tc.get("classname"), tc.get("name"), st, msg))
+                  tests.append("%s %s.%s %s %s" % (kind, tc.get("classname").split(".")[-1], tc.get("name"), st, msg))
+          emit("TESTS", tests)
+          lint = []
           for f in glob.glob("app/build/reports/lint-results-debug.xml"):
               r = ET.parse(f).getroot()
               iss = r.findall("issue")
-              note("LINT total=%d" % len(iss))
-              for i in iss[:40]:
+              lint.append("total=%d" % len(iss))
+              for i in iss[:60]:
                   loc = i.find("location")
-                  note("LINT %s %s %s:%s %s" % (i.get("severity"), i.get("id"), os.path.basename(loc.get("file")) if loc is not None else "", loc.get("line") if loc is not None else "", (i.get("message") or "")[:160]))
-          for f in glob.glob("app/build/outputs/apk/release/*.apk"):
-              note("RELEASE APK built %s %d bytes" % (f, os.path.getsize(f)))
+                  lint.append("%s %s %s:%s %s" % (i.get("severity"), i.get("id"), os.path.basename(loc.get("file")) if loc is not None else "", loc.get("line") if loc is not None else "", (i.get("message") or "")[:140]))
+          emit("LINT", lint)
+          rel = ["RELEASE APK %s %d bytes" % (f, os.path.getsize(f)) for f in glob.glob("app/build/outputs/apk/release/*.apk")]
+          emit("RELEASE", rel)
           PY
+      - name: Emulator log
+        if: always()
+        run: echo done
