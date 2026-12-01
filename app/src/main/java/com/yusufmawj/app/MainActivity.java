@@ -1660,14 +1660,118 @@ public class MainActivity extends Activity {
                 }).setNegativeButton("Cancel", null).show();
     }
 
+    private com.google.android.gms.cast.framework.CastContext castContext;
+    private androidx.media3.cast.CastPlayer castPlayer;
+    private String castError = "";
+
+    private boolean initCast() {
+        if (castContext != null && castPlayer != null) return true;
+        try {
+            castContext = com.google.android.gms.cast.framework.CastContext.getSharedInstance(this);
+            castPlayer = new androidx.media3.cast.CastPlayer(castContext);
+            castPlayer.setSessionAvailabilityListener(new androidx.media3.cast.SessionAvailabilityListener() {
+                @Override
+                public void onCastSessionAvailable() {
+                    runOnUiThread(() -> startCasting());
+                }
+
+                @Override
+                public void onCastSessionUnavailable() {
+                    runOnUiThread(() -> stopCasting());
+                }
+            });
+            return true;
+        } catch (Throwable e) {
+            castError = e.toString();
+            castContext = null;
+            castPlayer = null;
+            return false;
+        }
+    }
+
+    private void showCastChooser() {
+        if (!initCast()) {
+            Toast.makeText(this, "Google Cast is not available on this phone: " + castError, Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            if (castPlayer.isCastSessionAvailable()) {
+                new AlertDialog.Builder(this).setTitle("Casting").setMessage("A Cast device is connected.")
+                        .setPositiveButton("Stop casting", (d1, w1) -> castContext.getSessionManager().endCurrentSession(true))
+                        .setNeutralButton("Cast this video again", (d1, w1) -> startCasting())
+                        .setNegativeButton("Close", null).show();
+                return;
+            }
+            androidx.mediarouter.app.MediaRouteChooserDialog d = new androidx.mediarouter.app.MediaRouteChooserDialog(this);
+            d.setRouteSelector(castContext.getMergedSelector());
+            d.show();
+        } catch (Throwable e) {
+            Toast.makeText(this, "Cast chooser failed: " + e, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void startCasting() {
+        if (castPlayer == null || current == null) {
+            status.setText("Cast device connected. Play a video, then tap Cast to send it.");
+            return;
+        }
+        try {
+            String url = null, mime = null;
+            VideoStream m = null;
+            for (VideoStream v : current.getVideoStreams()) {
+                boolean ok = v.getHeight() <= Math.max(maxHeight(), 360);
+                if (m == null || (ok && v.getHeight() > m.getHeight()) || (m.getHeight() > Math.max(maxHeight(), 360) && v.getHeight() < m.getHeight())) m = v;
+            }
+            if (m != null) {
+                url = m.getContent();
+                mime = m.getFormat() == MediaFormat.WEBM ? androidx.media3.common.MimeTypes.VIDEO_WEBM : androidx.media3.common.MimeTypes.VIDEO_MP4;
+            } else if (current.getHlsUrl() != null && !current.getHlsUrl().isEmpty()) {
+                url = current.getHlsUrl();
+                mime = androidx.media3.common.MimeTypes.APPLICATION_M3U8;
+            }
+            if (url == null) {
+                Toast.makeText(this, "This video has no single-file stream (video and audio are separate), so Chromecast cannot play it from here.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            long pos = player != null ? player.getCurrentPosition() : 0;
+            androidx.media3.common.MediaItem item = new androidx.media3.common.MediaItem.Builder().setUri(url).setMimeType(mime)
+                    .setMediaMetadata(new androidx.media3.common.MediaMetadata.Builder().setTitle(current.getName()).build()).build();
+            castPlayer.setMediaItem(item, pos);
+            castPlayer.prepare();
+            castPlayer.setPlayWhenReady(true);
+            if (player != null) player.pause();
+            String dev = "device";
+            try {
+                dev = castContext.getSessionManager().getCurrentCastSession().getCastDevice().getFriendlyName();
+            } catch (Throwable ignored) {
+            }
+            status.setText("Casting to " + dev + ": " + current.getName());
+        } catch (Throwable e) {
+            Toast.makeText(this, "Cast failed: " + e, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void stopCasting() {
+        try {
+            if (castPlayer != null && player != null) {
+                long p = castPlayer.getCurrentPosition();
+                if (p > 0) player.seekTo(p);
+                status.setText("Cast ended. Tap play to continue on the phone.");
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void showCastDialog() {
         if (current == null) return;
-        String[] opts = {"Cast screen (system, mirrors this phone)", "Open in YouTube app (has Cast button)", "Send stream to another player app"};
+        String[] opts = {"Cast to Chromecast / Google TV device (Google Cast)", "Cast screen (system, mirrors this phone)", "Open in YouTube app (has Cast button)", "Send stream to another player app"};
         new AlertDialog.Builder(this).setTitle("Cast / external").setItems(opts, (d1, w) -> {
             try {
                 if (w == 0) {
-                    startActivity(new android.content.Intent(android.provider.Settings.ACTION_CAST_SETTINGS));
+                    showCastChooser();
                 } else if (w == 1) {
+                    startActivity(new android.content.Intent(android.provider.Settings.ACTION_CAST_SETTINGS));
+                } else if (w == 2) {
                     android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(current.getUrl()));
                     startActivity(i);
                 } else {
@@ -1861,7 +1965,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.7.0\n\n"
+        String t = "YusufMawj 0.7.1\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -1939,4 +2043,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-    }
+}
