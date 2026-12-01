@@ -1,0 +1,65 @@
+name: QA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['QA']
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Unit tests, lint, release build
+        continue-on-error: true
+        run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --continue --no-daemon 2>&1 | tee unit.log
+      - name: Emulator tests
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: gradle :app:connectedDebugAndroidTest --no-daemon --continue
+      - name: Summarize
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET, os
+          def note(s): print("::notice::" + s.replace("\n", " | ")[:900])
+          for f in sorted(glob.glob("app/build/test-results/**/*.xml", recursive=True) + glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True)):
+              try:
+                  r = ET.parse(f).getroot()
+              except Exception as e:
+                  note("unreadable " + f); continue
+              for tc in r.iter("testcase"):
+                  st = "PASS"; msg = ""
+                  for k in tc:
+                      if k.tag in ("failure", "error"): st = "FAIL"; msg = (k.get("message") or k.text or "")[:300]
+                      if k.tag == "skipped": st = "SKIP"
+                  note("TEST %s.%s %s %s" % (tc.get("classname"), tc.get("name"), st, msg))
+          for f in glob.glob("app/build/reports/lint-results-debug.xml"):
+              r = ET.parse(f).getroot()
+              iss = r.findall("issue")
+              note("LINT total=%d" % len(iss))
+              for i in iss[:40]:
+                  loc = i.find("location")
+                  note("LINT %s %s %s:%s %s" % (i.get("severity"), i.get("id"), os.path.basename(loc.get("file")) if loc is not None else "", loc.get("line") if loc is not None else "", (i.get("message") or "")[:160]))
+          for f in glob.glob("app/build/outputs/apk/release/*.apk"):
+              note("RELEASE APK built %s %d bytes" % (f, os.path.getsize(f)))
+          PY
