@@ -26,5 +26,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk YusufMawj-0.2.${{ github.run_number }}.apk
-          gh release create v0.2.${{ github.run_number }} YusufMawj-0.2.${{ github.run_number }}.apk --title "YusufMawj 0.2.${{ github.run_number }}" --notes "Debug-signed APK. Unofficial, GPL-3.0. Untested on real devices by the builder." 
+          VER=$(cat VERSION)
+          cp app/build/outputs/apk/debug/app-debug.apk YusufMawj-$VER.apk
+          gh release delete v$VER --yes --cleanup-tag || true
+          gh release create v$VER YusufMawj-$VER.apk --title "YusufMawj $VER" --notes "Debug-signed APK. Unofficial, GPL-3.0. Built by CI. Not tested on a real device by the builder unless stated in the QA report."
