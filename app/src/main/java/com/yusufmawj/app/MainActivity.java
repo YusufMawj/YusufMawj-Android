@@ -819,6 +819,8 @@ public class MainActivity extends Activity {
 
     private void download(final String url, final String filename, final String mime, final String label) {
         status.setText("Starting download: " + filename);
+        final Runnable again = () -> download(url, filename, mime, label);
+        setActive(filename, "0%", again);
         io.execute(() -> {
             try {
                 String u = url;
@@ -872,6 +874,7 @@ public class MainActivity extends Activity {
                                     ? "Downloading " + (got * 100 / total) + "% (" + (got / 1048576) + " MB)"
                                     : "Downloading " + (got / 1048576) + " MB";
                             runOnUiThread(() -> status.setText(msg));
+                            setActive(filename, total > 0 ? (got * 100 / total) + "%" : (got / 1048576) + " MB", null);
                         }
                     }
                     out.close();
@@ -882,13 +885,15 @@ public class MainActivity extends Activity {
                     }
                     final long fg = got;
                     final String ref = pending != null ? pending.toString() : file.getAbsolutePath();
-                    recordDownload(filename, mime, ref);
+                    recordDownload(filename, mime, ref, got);
+                    clearActive(filename);
                     runOnUiThread(() -> {
                         status.setText("Saved to Downloads: " + filename + " (" + (fg / 1024) + " KB)");
                         Toast.makeText(this, "Saved to Downloads: " + filename, Toast.LENGTH_LONG).show();
                     });
                 }
             } catch (final Throwable e) {
+                setActive(filename, "FAILED: " + e, null);
                 runOnUiThread(() -> fail("Download failed: " + e));
             }
         });
@@ -925,7 +930,8 @@ public class MainActivity extends Activity {
                             throw new java.io.IOException("YouTube returned an empty caption file (HTTP "
                                     + resp.code() + ")");
                         }
-                        saveBytes(data, name, "text/plain");
+                        String cref = saveBytes(data, name, "text/plain");
+                        recordDownload(name, "text/plain", cref, data.length);
                         runOnUiThread(() -> status.setText("Saved to Downloads: " + name));
                     }
                 } catch (final Throwable e) {
@@ -935,7 +941,7 @@ public class MainActivity extends Activity {
         }).show();
     }
 
-    private void saveBytes(byte[] data, String filename, String mime) throws java.io.IOException {
+    private String saveBytes(byte[] data, String filename, String mime) throws java.io.IOException {
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             android.content.ContentValues cv = new android.content.ContentValues();
             cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, filename);
@@ -946,12 +952,15 @@ public class MainActivity extends Activity {
             java.io.OutputStream o = getContentResolver().openOutputStream(u);
             o.write(data);
             o.close();
+            return u.toString();
         } else {
             java.io.File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
             dir.mkdirs();
-            java.io.FileOutputStream o = new java.io.FileOutputStream(new java.io.File(dir, filename));
+            java.io.File ff = new java.io.File(dir, filename);
+            java.io.FileOutputStream o = new java.io.FileOutputStream(ff);
             o.write(data);
             o.close();
+            return ff.getAbsolutePath();
         }
     }
 
@@ -1134,23 +1143,29 @@ public class MainActivity extends Activity {
             final int h = vo.getHeight();
             final String name = safeName(s.getName()) + " " + h + "p.mp4";
             fail0("Downloading " + h + "p video + audio, then merging...");
+            setActive(name, "starting", () -> downloadVideo());
             io.execute(() -> {
                 java.io.File tv = null, ta = null, to = null;
                 try {
                     tv = java.io.File.createTempFile("v", ".mp4", getCacheDir());
                     ta = java.io.File.createTempFile("a", ".m4a", getCacheDir());
                     to = java.io.File.createTempFile("o", ".mp4", getCacheDir());
+                    setActive(name, "video part", null);
                     fetchToFile(vu, tv, "Video part");
+                    setActive(name, "audio part", null);
                     fetchToFile(auu, ta, "Audio part");
+                    setActive(name, "merging", null);
                     runOnUiThread(() -> status.setText("Merging video and audio..."));
                     muxMp4(tv, ta, to);
                     final String ref = copyToDownloads(to, name, "video/mp4");
-                    recordDownload(name, "video/mp4", ref);
+                    recordDownload(name, "video/mp4", ref, to.length());
+                    clearActive(name);
                     runOnUiThread(() -> {
                         status.setText("Saved to Downloads: " + name);
                         Toast.makeText(this, "Saved to Downloads: " + name, Toast.LENGTH_LONG).show();
                     });
                 } catch (final Throwable e) {
+                    setActive(name, "FAILED: " + e, null);
                     runOnUiThread(() -> fail("Video download failed: " + e));
                 } finally {
                     if (tv != null) tv.delete();
@@ -1282,53 +1297,154 @@ public class MainActivity extends Activity {
         status.setText(items.isEmpty() ? "History is empty." : "History: " + items.size() + " videos. Long-press removes one.");
     }
 
-    private void recordDownload(String name, String mime, String ref) {
+    private final java.util.LinkedHashMap<String, String> active = new java.util.LinkedHashMap<>();
+    private final java.util.Map<String, Runnable> retries = new java.util.HashMap<>();
+
+    private void setActive(final String name, final String st, Runnable retry) {
+        synchronized (active) {
+            active.put(name, st);
+            if (retry != null) retries.put(name, retry);
+        }
+        runOnUiThread(() -> {
+            if (mode == 4) showDownloads();
+        });
+    }
+
+    private void clearActive(final String name) {
+        synchronized (active) {
+            active.remove(name);
+            retries.remove(name);
+        }
+        runOnUiThread(() -> {
+            if (mode == 4) showDownloads();
+        });
+    }
+
+    private void recordDownload(String name, String mime, String ref, long size) {
         try {
             JSONArray a = new JSONArray(prefs.getString("dls", "[]"));
             JSONObject o = new JSONObject();
             o.put("name", name);
             o.put("mime", mime);
             o.put("ref", ref);
+            o.put("size", size);
+            o.put("time", System.currentTimeMillis());
             JSONArray n = new JSONArray();
             n.put(o);
-            for (int i = 0; i < a.length() && i < 100; i++) n.put(a.get(i));
+            for (int i = 0; i < a.length() && i < 200; i++) n.put(a.get(i));
             prefs.edit().putString("dls", n.toString()).apply();
         } catch (Exception ignored) {
         }
+    }
+
+    private static String sizeText(long b) {
+        if (b <= 0) return "";
+        if (b >= 1048576) return String.format(Locale.US, "%.2f MB", b / 1048576.0);
+        return String.format(Locale.US, "%.1f KB", b / 1024.0);
     }
 
     private void showDownloads() {
         setModeQuiet(4);
         dls.clear();
         subLabels.clear();
+        java.text.DateFormat df = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM);
+        synchronized (active) {
+            for (java.util.Map.Entry<String, String> e : active.entrySet()) {
+                dls.add(new String[]{e.getKey(), "", "", "", "", e.getValue()});
+                subLabels.add("\u23F3  " + e.getKey() + "\n" + e.getValue());
+            }
+        }
         try {
             JSONArray a = new JSONArray(prefs.getString("dls", "[]"));
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
-                dls.add(new String[]{o.getString("name"), o.getString("mime"), o.getString("ref")});
-                subLabels.add(o.getString("name"));
+                String mime = o.optString("mime");
+                String icon = mime.startsWith("video") ? "\uD83C\uDFAC" : mime.startsWith("audio") ? "\uD83C\uDFA7" : "\uD83D\uDCDD";
+                long size = o.optLong("size");
+                long t = o.optLong("time");
+                dls.add(new String[]{o.getString("name"), mime, o.getString("ref"), String.valueOf(size), String.valueOf(t), ""});
+                subLabels.add(icon + "  " + o.getString("name") + "\n" + sizeText(size)
+                        + (size > 0 ? "  \u2022  " : "") + (t > 0 ? df.format(new java.util.Date(t)) : "") + "  \u2022  100%");
             }
         } catch (Exception ignored) {
         }
         subAdapterGet().notifyDataSetChanged();
-        status.setText(dls.isEmpty() ? "No downloads yet." : "Downloads made with this app. Tap to open.");
+        status.setText(dls.isEmpty() ? "No downloads yet." : "Downloads (" + dls.size() + "). Tap an item for Open / Share / Delete.");
     }
 
-    private void openDownload(int pos) {
+    private void openDownload(final int pos) {
         if (pos >= dls.size()) return;
-        String[] d = dls.get(pos);
-        if (d[2].startsWith("content:")) {
-            try {
-                android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW);
-                i.setDataAndType(Uri.parse(d[2]), d[1]);
-                i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                startActivity(i);
-            } catch (Throwable e) {
-                Toast.makeText(this, "No app to open it. File is in Downloads: " + d[0], Toast.LENGTH_LONG).show();
+        final String[] d = dls.get(pos);
+        final boolean inProgress = !d[5].isEmpty();
+        final boolean failed = d[5].startsWith("FAILED");
+        String[] opts = inProgress
+                ? (failed ? new String[]{"Retry", "Remove from list"} : new String[]{"In progress..."})
+                : new String[]{"Open", "Share", "Delete file"};
+        new AlertDialog.Builder(this).setTitle(d[0]).setItems(opts, (dlg, w) -> {
+            if (inProgress) {
+                if (!failed) return;
+                if (w == 0) {
+                    Runnable r;
+                    synchronized (active) {
+                        r = retries.get(d[0]);
+                    }
+                    if (r != null) {
+                        clearActive(d[0]);
+                        r.run();
+                    }
+                } else {
+                    clearActive(d[0]);
+                }
+                return;
             }
-        } else {
-            Toast.makeText(this, d[2], Toast.LENGTH_LONG).show();
-        }
+            Uri u = d[2].startsWith("content:") ? Uri.parse(d[2]) : null;
+            if (w == 0) {
+                if (u == null) {
+                    Toast.makeText(this, d[2], Toast.LENGTH_LONG).show();
+                    return;
+                }
+                try {
+                    String mime = d[1].equals("text/plain") ? "text/plain" : d[1];
+                    android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW);
+                    i.setDataAndType(u, mime);
+                    i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(i);
+                } catch (Throwable e) {
+                    Toast.makeText(this, "No app to open it. File is in Downloads: " + d[0], Toast.LENGTH_LONG).show();
+                }
+            } else if (w == 1) {
+                if (u == null) {
+                    Toast.makeText(this, "Share needs Android 10 or newer", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                try {
+                    android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                    i.setType(d[1]);
+                    i.putExtra(android.content.Intent.EXTRA_STREAM, u);
+                    i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(android.content.Intent.createChooser(i, "Share"));
+                } catch (Throwable e) {
+                    Toast.makeText(this, "Share failed: " + e, Toast.LENGTH_LONG).show();
+                }
+            } else {
+                try {
+                    if (u != null) getContentResolver().delete(u, null, null);
+                    else new java.io.File(d[2]).delete();
+                } catch (Throwable e) {
+                    Toast.makeText(this, "Delete failed: " + e, Toast.LENGTH_LONG).show();
+                }
+                try {
+                    JSONArray a = new JSONArray(prefs.getString("dls", "[]"));
+                    JSONArray n = new JSONArray();
+                    for (int i = 0; i < a.length(); i++) {
+                        if (!a.getJSONObject(i).getString("ref").equals(d[2])) n.put(a.get(i));
+                    }
+                    prefs.edit().putString("dls", n.toString()).apply();
+                } catch (Exception ignored) {
+                }
+                showDownloads();
+            }
+        }).show();
     }
 
     private void loadKiosk(final String id, final String label) {
@@ -1404,7 +1520,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.4.0\n\n"
+        String t = "YusufMawj 0.4.1\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -1482,4 +1598,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-            }
+                            }
