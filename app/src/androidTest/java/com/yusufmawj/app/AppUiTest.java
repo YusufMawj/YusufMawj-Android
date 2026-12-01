@@ -95,13 +95,13 @@ public class AppUiTest {
     @Test
     public void subscriptionsEmptyMessage() {
         onView(withText("Subs")).perform(click());
-        assertTrue(device.hasObject(By.textStartsWith("No subscriptions yet")));
+        assertTrue(device.wait(androidx.test.uiautomator.Until.hasObject(By.textStartsWith("No subscriptions yet")), 5000));
     }
 
     @Test
     public void aboutShowsLicense() {
         onView(withText("i")).perform(click());
-        assertTrue(device.hasObject(By.textContains("GPL-3.0")));
+        assertTrue(device.wait(androidx.test.uiautomator.Until.hasObject(By.textContains("GPL-3.0")), 5000));
     }
 
     @Test
@@ -114,7 +114,7 @@ public class AppUiTest {
     public void backFromSubsReturnsToSearch() {
         onView(withText("Subs")).perform(click());
         pressBack();
-        assertTrue(device.hasObject(By.textStartsWith("Type a search")));
+        assertTrue(device.wait(androidx.test.uiautomator.Until.hasObject(By.textStartsWith("Type a search")), 5000));
     }
 
     @Test
