@@ -1014,7 +1014,8 @@ public class MainActivity extends Activity {
 
     private void downloadCaption(final org.schabi.newpipe.extractor.stream.SubtitlesStream st) {
         {
-            final String name = baseName(current) + "." + st.getLanguageTag() + "." + st.getFormat().getSuffix();
+            final String srcSuffix = st.getFormat().getSuffix();
+            final String baseN = baseName(current) + "." + st.getLanguageTag();
             final String url = st.getContent();
             status.setText("Downloading captions...");
             io.execute(() -> {
@@ -1030,8 +1031,21 @@ public class MainActivity extends Activity {
                             throw new java.io.IOException("YouTube returned an empty caption file (HTTP "
                                     + resp.code() + ")");
                         }
-                        String cref = saveBytes(data, name, "text/plain");
-                        recordDownload(name, "text/plain", cref, data.length);
+                        String srt = SrtConverter.convert(new String(data, java.nio.charset.StandardCharsets.UTF_8), srcSuffix);
+                        final String name;
+                        byte[] outBytes;
+                        String outMime;
+                        if (srt.isEmpty()) {
+                            name = baseN + "." + srcSuffix;
+                            outBytes = data;
+                            outMime = "text/plain";
+                        } else {
+                            name = baseN + ".srt";
+                            outBytes = srt.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                            outMime = "application/x-subrip";
+                        }
+                        String cref = saveBytes(outBytes, name, outMime);
+                        recordDownload(name, outMime, cref, outBytes.length);
                         runOnUiThread(() -> status.setText("Saved to Downloads: " + name));
                     }
                 } catch (final Throwable e) {
@@ -1300,7 +1314,34 @@ public class MainActivity extends Activity {
             status.setText("No m4a audio stream available.");
             return;
         }
-        download(best.getContent(), baseName(current) + ".m4a", "audio/mp4", current.getName());
+        final String url = best.getContent();
+        final String name = baseName(current) + ".mp3";
+        setActive(name, "starting", () -> downloadAudio());
+        io.execute(() -> {
+            java.io.File ta = null, tm = null;
+            try {
+                ta = java.io.File.createTempFile("a", ".m4a", getCacheDir());
+                tm = java.io.File.createTempFile("m", ".mp3", getCacheDir());
+                setActive(name, "audio part", null);
+                fetchToFile(url, ta, "Audio");
+                setActive(name, "converting to mp3", null);
+                Mp3Encoder.encode(ta, tm, 128);
+                if (tm.length() < 1024) throw new java.io.IOException("mp3 output is empty");
+                final String ref = copyToDownloads(tm, name, "audio/mpeg");
+                recordDownload(name, "audio/mpeg", ref, tm.length());
+                clearActive(name);
+                runOnUiThread(() -> {
+                    status.setText("Saved to Downloads: " + name);
+                    Toast.makeText(this, "Saved to Downloads: " + name, Toast.LENGTH_LONG).show();
+                });
+            } catch (final Throwable e) {
+                setActive(name, "FAILED: " + e, null);
+                runOnUiThread(() -> fail("MP3 download failed: " + e));
+            } finally {
+                if (ta != null) ta.delete();
+                if (tm != null) tm.delete();
+            }
+        });
     }
 
     private List<String> plNames() {
@@ -1564,7 +1605,7 @@ public class MainActivity extends Activity {
         col.addView(fn);
         final android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
         rg.setOrientation(android.widget.RadioGroup.HORIZONTAL);
-        String[] labels = {"Video", "Audio", "Captions"};
+        String[] labels = {"Video (mp4)", "Audio (mp3)", "Captions (srt)"};
         for (int i = 0; i < 3; i++) {
             android.widget.RadioButton rb = new android.widget.RadioButton(this);
             rb.setText(labels[i]);
@@ -1820,7 +1861,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.6.0\n\n"
+        String t = "YusufMawj 0.7.0\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -1898,4 +1939,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-                        }
+    }
