@@ -355,7 +355,7 @@ public class MainActivity extends Activity {
         bVid.setText("Download video");
         bVid.setOnClickListener(v -> downloadVideo());
         Button bAud = new Button(this);
-        bAud.setText("Download audio");
+        bAud.setText("Download audio (m4a)");
         bAud.setOnClickListener(v -> downloadAudio());
         actions.addView(bSub, new LinearLayout.LayoutParams(0, -2, 1f));
         actions.addView(bVid, new LinearLayout.LayoutParams(0, -2, 1.3f));
@@ -889,7 +889,7 @@ public class MainActivity extends Activity {
                     });
                 }
             } catch (final Throwable e) {
-                runOnUiThread(() -> status.setText("Download failed: " + e));
+                runOnUiThread(() -> fail("Download failed: " + e));
             }
         });
     }
@@ -898,7 +898,7 @@ public class MainActivity extends Activity {
         if (current == null) return;
         final List<org.schabi.newpipe.extractor.stream.SubtitlesStream> subsList = current.getSubtitles();
         if (subsList == null || subsList.isEmpty()) {
-            status.setText("This video has no captions available.");
+            fail("This video has no captions available (the extractor returned 0 subtitle tracks).");
             return;
         }
         String[] labels = new String[subsList.size()];
@@ -921,11 +921,15 @@ public class MainActivity extends Activity {
                             throw new java.io.IOException("HTTP " + resp.code());
                         }
                         final byte[] data = resp.body().bytes();
+                        if (data.length == 0) {
+                            throw new java.io.IOException("YouTube returned an empty caption file (HTTP "
+                                    + resp.code() + ")");
+                        }
                         saveBytes(data, name, "text/plain");
                         runOnUiThread(() -> status.setText("Saved to Downloads: " + name));
                     }
                 } catch (final Throwable e) {
-                    runOnUiThread(() -> status.setText("Caption download failed: " + e));
+                    runOnUiThread(() -> fail("Caption download failed: " + e));
                 }
             });
         }).show();
@@ -956,19 +960,218 @@ public class MainActivity extends Activity {
         return r.length() > 80 ? r.substring(0, 80) : r;
     }
 
+    private void fail(String msg) {
+        status.setText(msg);
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+    }
+
+    private String rangedUrl(String url) {
+        int ci = url.indexOf("clen=");
+        if (ci >= 0 && !url.contains("range=") && url.contains("googlevideo.com")) {
+            int e = url.indexOf('&', ci);
+            String num = e < 0 ? url.substring(ci + 5) : url.substring(ci + 5, e);
+            try {
+                return url + "&range=0-" + (Long.parseLong(num) - 1);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return url;
+    }
+
+    private void fetchToFile(String url, java.io.File dst, String label) throws java.io.IOException {
+        okhttp3.Request req = new okhttp3.Request.Builder().url(rangedUrl(url))
+                .header("User-Agent", uaFor(url)).build();
+        try (okhttp3.Response resp = dlClient.newCall(req).execute()) {
+            if (!resp.isSuccessful() || resp.body() == null) {
+                throw new java.io.IOException(label + ": HTTP " + resp.code() + " " + resp.message());
+            }
+            final long total = resp.body().contentLength();
+            java.io.InputStream in = resp.body().byteStream();
+            java.io.FileOutputStream out = new java.io.FileOutputStream(dst);
+            byte[] buf = new byte[65536];
+            long got = 0, lastUi = 0;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                got += n;
+                long now = System.currentTimeMillis();
+                if (now - lastUi > 700) {
+                    lastUi = now;
+                    final String msg = label + (total > 0 ? " " + (got * 100 / total) + "%" : " " + (got / 1048576) + " MB");
+                    runOnUiThread(() -> status.setText(msg));
+                }
+            }
+            out.close();
+            if (got == 0) throw new java.io.IOException(label + ": empty response");
+        }
+    }
+
+    private String copyToDownloads(java.io.File src, String filename, String mime) throws java.io.IOException {
+        java.io.OutputStream out;
+        Uri pending = null;
+        java.io.File file = null;
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            android.content.ContentValues cv = new android.content.ContentValues();
+            cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, filename);
+            cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+            cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download");
+            cv.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+            pending = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+            if (pending == null) throw new java.io.IOException("could not create file in Downloads");
+            out = getContentResolver().openOutputStream(pending);
+        } else {
+            java.io.File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            dir.mkdirs();
+            file = new java.io.File(dir, filename);
+            out = new java.io.FileOutputStream(file);
+        }
+        java.io.InputStream in = new java.io.FileInputStream(src);
+        byte[] buf = new byte[65536];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        in.close();
+        out.close();
+        if (pending != null) {
+            android.content.ContentValues cv = new android.content.ContentValues();
+            cv.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
+            getContentResolver().update(pending, cv, null, null);
+            return pending.toString();
+        }
+        return file.getAbsolutePath();
+    }
+
+    private void muxMp4(java.io.File video, java.io.File audio, java.io.File out) throws java.io.IOException {
+        android.media.MediaExtractor ve = new android.media.MediaExtractor();
+        android.media.MediaExtractor ae = new android.media.MediaExtractor();
+        android.media.MediaMuxer mm = null;
+        boolean started = false;
+        try {
+            ve.setDataSource(video.getAbsolutePath());
+            ae.setDataSource(audio.getAbsolutePath());
+            int vt = -1, at = -1;
+            for (int i = 0; i < ve.getTrackCount(); i++) {
+                String m = ve.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME);
+                if (m != null && m.startsWith("video/")) {
+                    vt = i;
+                    break;
+                }
+            }
+            for (int i = 0; i < ae.getTrackCount(); i++) {
+                String m = ae.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME);
+                if (m != null && m.startsWith("audio/")) {
+                    at = i;
+                    break;
+                }
+            }
+            if (vt < 0 || at < 0) throw new java.io.IOException("mux: missing video or audio track");
+            ve.selectTrack(vt);
+            ae.selectTrack(at);
+            mm = new android.media.MediaMuxer(out.getAbsolutePath(),
+                    android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int vo = mm.addTrack(ve.getTrackFormat(vt));
+            int ao = mm.addTrack(ae.getTrackFormat(at));
+            mm.start();
+            started = true;
+            java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(4 * 1024 * 1024);
+            android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
+            copySamples(ve, mm, vo, buf, info);
+            copySamples(ae, mm, ao, buf, info);
+        } catch (RuntimeException e) {
+            throw new java.io.IOException("mux failed: " + e);
+        } finally {
+            try {
+                if (mm != null) {
+                    if (started) mm.stop();
+                    mm.release();
+                }
+            } catch (Throwable ignored) {
+            }
+            ve.release();
+            ae.release();
+        }
+    }
+
+    private void copySamples(android.media.MediaExtractor ex, android.media.MediaMuxer mm, int track,
+                             java.nio.ByteBuffer buf, android.media.MediaCodec.BufferInfo info) {
+        while (true) {
+            buf.clear();
+            int size = ex.readSampleData(buf, 0);
+            if (size < 0) break;
+            info.offset = 0;
+            info.size = size;
+            info.presentationTimeUs = ex.getSampleTime();
+            info.flags = (ex.getSampleFlags() & android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0
+                    ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+            mm.writeSampleData(track, buf, info);
+            ex.advance();
+        }
+    }
+
     private void downloadVideo() {
         if (current == null) return;
-        VideoStream best = null;
-        for (VideoStream v : current.getVideoStreams()) {
-            if (best == null || v.getHeight() > best.getHeight()) best = v;
+        final StreamInfo s = current;
+        VideoStream muxed = null;
+        for (VideoStream v : s.getVideoStreams()) {
+            if (muxed == null || v.getHeight() > muxed.getHeight()) muxed = v;
         }
-        if (best == null) {
-            status.setText("No single-file video stream available for this video (try Download audio).");
+        VideoStream vo = null;
+        for (VideoStream v : s.getVideoOnlyStreams()) {
+            String codec = v.getCodec() == null ? "" : v.getCodec();
+            if (v.getFormat() == MediaFormat.MPEG_4 && codec.startsWith("avc1") && v.getHeight() <= maxHeight()
+                    && (vo == null || v.getHeight() > vo.getHeight())) {
+                vo = v;
+            }
+        }
+        AudioStream au = null;
+        for (AudioStream a : s.getAudioStreams()) {
+            if (a.getFormat() == MediaFormat.M4A && (au == null || a.getAverageBitrate() > au.getAverageBitrate())) {
+                au = a;
+            }
+        }
+        if (vo != null && au != null && (muxed == null || vo.getHeight() > muxed.getHeight())) {
+            final String vu = vo.getContent();
+            final String auu = au.getContent();
+            final int h = vo.getHeight();
+            final String name = safeName(s.getName()) + " " + h + "p.mp4";
+            fail0("Downloading " + h + "p video + audio, then merging...");
+            io.execute(() -> {
+                java.io.File tv = null, ta = null, to = null;
+                try {
+                    tv = java.io.File.createTempFile("v", ".mp4", getCacheDir());
+                    ta = java.io.File.createTempFile("a", ".m4a", getCacheDir());
+                    to = java.io.File.createTempFile("o", ".mp4", getCacheDir());
+                    fetchToFile(vu, tv, "Video part");
+                    fetchToFile(auu, ta, "Audio part");
+                    runOnUiThread(() -> status.setText("Merging video and audio..."));
+                    muxMp4(tv, ta, to);
+                    final String ref = copyToDownloads(to, name, "video/mp4");
+                    recordDownload(name, "video/mp4", ref);
+                    runOnUiThread(() -> {
+                        status.setText("Saved to Downloads: " + name);
+                        Toast.makeText(this, "Saved to Downloads: " + name, Toast.LENGTH_LONG).show();
+                    });
+                } catch (final Throwable e) {
+                    runOnUiThread(() -> fail("Video download failed: " + e));
+                } finally {
+                    if (tv != null) tv.delete();
+                    if (ta != null) ta.delete();
+                    if (to != null) to.delete();
+                }
+            });
             return;
         }
-        String ext = best.getFormat() == MediaFormat.WEBM ? "webm" : "mp4";
-        download(best.getContent(), safeName(current.getName()) + " " + best.getHeight() + "p." + ext,
-                "video/" + ext, current.getName());
+        if (muxed == null) {
+            fail("No downloadable video stream (muxed=" + s.getVideoStreams().size() + ", video-only="
+                    + s.getVideoOnlyStreams().size() + ", audio=" + s.getAudioStreams().size() + "). Try Download audio.");
+            return;
+        }
+        String ext = muxed.getFormat() == MediaFormat.WEBM ? "webm" : "mp4";
+        download(muxed.getContent(), safeName(s.getName()) + " " + muxed.getHeight() + "p." + ext,
+                "video/" + ext, s.getName());
+    }
+
+    private void fail0(String msg) {
+        status.setText(msg);
     }
 
     private void downloadAudio() {
@@ -1279,4 +1482,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-}
+            }
