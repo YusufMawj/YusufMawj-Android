@@ -77,6 +77,9 @@ public class MainActivity extends Activity {
     private PlayerView playerView;
     private TextView playerTitle;
     private LinearLayout playerActions;
+    private final okhttp3.OkHttpClient dlClient = new okhttp3.OkHttpClient.Builder()
+            .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build();
     private ExoPlayer player;
     private final List<StreamInfoItem> items = new ArrayList<>();
     private ResultAdapter adapter;
@@ -99,6 +102,9 @@ public class MainActivity extends Activity {
         loadSubs();
         NewPipe.init(new AppDownloader(), Localization.fromLocale(Locale.getDefault()));
         buildUi();
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+        }
         handleIntent();
     }
 
@@ -199,10 +205,20 @@ public class MainActivity extends Activity {
         actions.addView(bSub, new LinearLayout.LayoutParams(0, -2, 1f));
         actions.addView(bVid, new LinearLayout.LayoutParams(0, -2, 1.3f));
         actions.addView(bAud, new LinearLayout.LayoutParams(0, -2, 1.3f));
-        playerActions = actions;
-        actions.setVisibility(View.GONE);
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        Button bCap = new Button(this);
+        bCap.setText("Download captions");
+        bCap.setOnClickListener(v -> downloadCaptions());
+        row2.addView(bCap, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(actions);
+        box.addView(row2);
+        playerActions = box;
+        box.setVisibility(View.GONE);
         root.addView(playerBox, new LinearLayout.LayoutParams(-1, dp(240)));
-        root.addView(actions);
+        root.addView(box);
 
         setContentView(root);
     }
@@ -616,19 +632,135 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void download(String url, String filename, String mime, String label) {
-        try {
-            DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
-            r.addRequestHeader("User-Agent", AppDownloader.USER_AGENT);
-            r.setTitle(label);
-            r.setMimeType(mime);
-            r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename);
-            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-            dm.enqueue(r);
-            Toast.makeText(this, "Download started: " + filename, Toast.LENGTH_LONG).show();
-        } catch (Throwable e) {
-            status.setText("Download failed: " + e);
+    private void download(final String url, final String filename, final String mime, final String label) {
+        status.setText("Starting download: " + filename);
+        io.execute(() -> {
+            try {
+                String u = url;
+                int ci = u.indexOf("clen=");
+                if (ci >= 0 && !u.contains("range=") && u.contains("googlevideo.com")) {
+                    int e = u.indexOf('&', ci);
+                    String num = e < 0 ? u.substring(ci + 5) : u.substring(ci + 5, e);
+                    try {
+                        u = u + "&range=0-" + (Long.parseLong(num) - 1);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                okhttp3.Request req = new okhttp3.Request.Builder().url(u)
+                        .header("User-Agent", uaFor(url)).build();
+                try (okhttp3.Response resp = dlClient.newCall(req).execute()) {
+                    if (!resp.isSuccessful() || resp.body() == null) {
+                        throw new java.io.IOException("HTTP " + resp.code() + " " + resp.message());
+                    }
+                    final long total = resp.body().contentLength();
+                    java.io.OutputStream out;
+                    Uri pending = null;
+                    java.io.File file = null;
+                    if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        android.content.ContentValues cv = new android.content.ContentValues();
+                        cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, filename);
+                        cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+                        cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download");
+                        cv.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+                        pending = getContentResolver().insert(
+                                android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                        if (pending == null) throw new java.io.IOException("could not create file in Downloads");
+                        out = getContentResolver().openOutputStream(pending);
+                    } else {
+                        java.io.File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                        dir.mkdirs();
+                        file = new java.io.File(dir, filename);
+                        out = new java.io.FileOutputStream(file);
+                    }
+                    java.io.InputStream in = resp.body().byteStream();
+                    byte[] buf = new byte[65536];
+                    long got = 0;
+                    long lastUi = 0;
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                        got += n;
+                        long now = System.currentTimeMillis();
+                        if (now - lastUi > 700) {
+                            lastUi = now;
+                            final String msg = total > 0
+                                    ? "Downloading " + (got * 100 / total) + "% (" + (got / 1048576) + " MB)"
+                                    : "Downloading " + (got / 1048576) + " MB";
+                            runOnUiThread(() -> status.setText(msg));
+                        }
+                    }
+                    out.close();
+                    if (pending != null) {
+                        android.content.ContentValues cv = new android.content.ContentValues();
+                        cv.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
+                        getContentResolver().update(pending, cv, null, null);
+                    }
+                    final long fg = got;
+                    runOnUiThread(() -> {
+                        status.setText("Saved to Downloads: " + filename + " (" + (fg / 1024) + " KB)");
+                        Toast.makeText(this, "Saved to Downloads: " + filename, Toast.LENGTH_LONG).show();
+                    });
+                }
+            } catch (final Throwable e) {
+                runOnUiThread(() -> status.setText("Download failed: " + e));
+            }
+        });
+    }
+
+    private void downloadCaptions() {
+        if (current == null) return;
+        final List<org.schabi.newpipe.extractor.stream.SubtitlesStream> subsList = current.getSubtitles();
+        if (subsList == null || subsList.isEmpty()) {
+            status.setText("This video has no captions available.");
+            return;
+        }
+        String[] labels = new String[subsList.size()];
+        for (int i = 0; i < labels.length; i++) {
+            org.schabi.newpipe.extractor.stream.SubtitlesStream st = subsList.get(i);
+            labels[i] = st.getDisplayLanguageName() + (st.isAutoGenerated() ? " (auto)" : "")
+                    + " [" + st.getFormat().getSuffix() + "]";
+        }
+        new AlertDialog.Builder(this).setTitle("Captions").setItems(labels, (d, which) -> {
+            final org.schabi.newpipe.extractor.stream.SubtitlesStream st = subsList.get(which);
+            final String name = safeName(current.getName()) + "." + st.getLanguageTag() + "." + st.getFormat().getSuffix();
+            final String url = st.getContent();
+            status.setText("Downloading captions...");
+            io.execute(() -> {
+                try {
+                    okhttp3.Request req = new okhttp3.Request.Builder().url(url)
+                            .header("User-Agent", AppDownloader.USER_AGENT).build();
+                    try (okhttp3.Response resp = dlClient.newCall(req).execute()) {
+                        if (!resp.isSuccessful() || resp.body() == null) {
+                            throw new java.io.IOException("HTTP " + resp.code());
+                        }
+                        final byte[] data = resp.body().bytes();
+                        saveBytes(data, name, "text/plain");
+                        runOnUiThread(() -> status.setText("Saved to Downloads: " + name));
+                    }
+                } catch (final Throwable e) {
+                    runOnUiThread(() -> status.setText("Caption download failed: " + e));
+                }
+            });
+        }).show();
+    }
+
+    private void saveBytes(byte[] data, String filename, String mime) throws java.io.IOException {
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            android.content.ContentValues cv = new android.content.ContentValues();
+            cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, filename);
+            cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+            cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download");
+            Uri u = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+            if (u == null) throw new java.io.IOException("could not create file");
+            java.io.OutputStream o = getContentResolver().openOutputStream(u);
+            o.write(data);
+            o.close();
+        } else {
+            java.io.File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            dir.mkdirs();
+            java.io.FileOutputStream o = new java.io.FileOutputStream(new java.io.File(dir, filename));
+            o.write(data);
+            o.close();
         }
     }
 
