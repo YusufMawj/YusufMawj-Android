@@ -81,7 +81,88 @@ public class MainActivity extends Activity {
             .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build();
     private ExoPlayer player;
-    private final List<StreamInfoItem> items = new ArrayList<>();
+    private final List<Vid> items = new ArrayList<>();
+    private String listKind = "search";
+    private List<Vid> queue = new ArrayList<>();
+    private int queuePos = -1;
+    private final List<String[]> dls = new ArrayList<>();
+
+    static class Vid {
+        String url, name, uploader, thumb, when;
+        long dur;
+
+        static Vid of(StreamInfoItem it) {
+            Vid v = new Vid();
+            v.url = it.getUrl();
+            v.name = it.getName();
+            v.uploader = it.getUploaderName();
+            v.when = it.getTextualUploadDate();
+            v.dur = it.getDuration();
+            v.thumb = it.getThumbnails().isEmpty() ? null : it.getThumbnails().get(0).getUrl();
+            return v;
+        }
+
+        static Vid of(StreamInfo it) {
+            Vid v = new Vid();
+            v.url = it.getUrl();
+            v.name = it.getName();
+            v.uploader = it.getUploaderName();
+            v.dur = it.getDuration();
+            v.thumb = it.getThumbnails().isEmpty() ? null : it.getThumbnails().get(0).getUrl();
+            return v;
+        }
+
+        JSONObject toJson() throws Exception {
+            JSONObject o = new JSONObject();
+            o.put("url", url);
+            o.put("name", name);
+            o.put("up", uploader == null ? "" : uploader);
+            o.put("thumb", thumb == null ? "" : thumb);
+            o.put("when", when == null ? "" : when);
+            o.put("dur", dur);
+            return o;
+        }
+
+        static Vid from(JSONObject o) {
+            Vid v = new Vid();
+            v.url = o.optString("url");
+            v.name = o.optString("name");
+            v.uploader = o.optString("up");
+            v.thumb = o.optString("thumb").isEmpty() ? null : o.optString("thumb");
+            v.when = o.optString("when").isEmpty() ? null : o.optString("when");
+            v.dur = o.optLong("dur");
+            return v;
+        }
+    }
+
+    private List<Vid> vids(List<StreamInfoItem> l) {
+        List<Vid> r = new ArrayList<>();
+        for (StreamInfoItem i : l) r.add(Vid.of(i));
+        return r;
+    }
+
+    private List<Vid> loadVids(String key) {
+        List<Vid> r = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(prefs.getString(key, "[]"));
+            for (int i = 0; i < a.length(); i++) r.add(Vid.from(a.getJSONObject(i)));
+        } catch (Exception ignored) {
+        }
+        return r;
+    }
+
+    private void saveVids(String key, List<Vid> l) {
+        try {
+            JSONArray a = new JSONArray();
+            for (Vid v : l) a.put(v.toJson());
+            prefs.edit().putString(key, a.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private int maxHeight() {
+        return prefs.getInt("maxh", 720);
+    }
     private ResultAdapter adapter;
     private SharedPreferences prefs;
     private StreamInfo current;
@@ -143,12 +224,12 @@ public class MainActivity extends Activity {
 
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
-        String[] names = {"Search", "Feed", "Subscriptions"};
-        for (int k = 0; k < 3; k++) {
+        String[] names = {"Search", "Feed", "Subs", "More"};
+        for (int k = 0; k < 4; k++) {
             final int kk = k;
             Button nb = new Button(this);
             nb.setText(names[k]);
-            nb.setOnClickListener(v -> setMode(kk));
+            nb.setOnClickListener(v -> { if (kk == 3) showMore(); else setMode(kk); });
             nav.addView(nb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
         root.addView(nav);
@@ -166,8 +247,14 @@ public class MainActivity extends Activity {
         list.setOnItemClickListener((p, v, pos, id) -> {
             if (mode == 2) {
                 openChannel(subs.get(pos)[0], subs.get(pos)[1]);
+            } else if (mode == 3) {
+                openPlaylist(subLabels.get(pos));
+            } else if (mode == 4) {
+                openDownload(pos);
             } else if (pos < items.size()) {
-                play(items.get(pos).getUrl(), items.get(pos).getName());
+                queue = new ArrayList<>(items);
+                queuePos = pos;
+                play(items.get(pos).url, items.get(pos).name);
             }
         });
         list.setOnItemLongClickListener((p, v, pos, id) -> {
@@ -176,6 +263,25 @@ public class MainActivity extends Activity {
                 saveSubs();
                 showSubs();
                 Toast.makeText(this, "Unsubscribed", Toast.LENGTH_SHORT).show();
+            } else if (mode == 3 && pos < subLabels.size()) {
+                String nm = subLabels.get(pos);
+                List<String> names = plNames();
+                names.remove(nm);
+                savePlNames(names);
+                prefs.edit().remove("pl_" + nm).apply();
+                showPlaylists();
+                Toast.makeText(this, "Playlist deleted", Toast.LENGTH_SHORT).show();
+            } else if (mode == 0 && pos < items.size()) {
+                if (listKind.equals("history")) {
+                    items.remove(pos);
+                    saveVids("history", items);
+                    adapter.notifyDataSetChanged();
+                } else if (listKind.startsWith("playlist:")) {
+                    items.remove(pos);
+                    saveVids("pl_" + listKind.substring(9), items);
+                    adapter.notifyDataSetChanged();
+                    Toast.makeText(this, "Removed from playlist", Toast.LENGTH_SHORT).show();
+                }
             }
             return true;
         });
@@ -211,6 +317,10 @@ public class MainActivity extends Activity {
         bCap.setText("Download captions");
         bCap.setOnClickListener(v -> downloadCaptions());
         row2.addView(bCap, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button bPl = new Button(this);
+        bPl.setText("Add to playlist");
+        bPl.setOnClickListener(v -> addToPlaylist());
+        row2.addView(bPl, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.addView(actions);
@@ -268,7 +378,8 @@ public class MainActivity extends Activity {
                 }
                 runOnUiThread(() -> {
                     items.clear();
-                    items.addAll(out);
+                    items.addAll(vids(out));
+                    listKind = "search";
                     adapter.notifyDataSetChanged();
                     status.setText(out.size() + " results");
                 });
@@ -345,7 +456,7 @@ public class MainActivity extends Activity {
 
         VideoStream bestVideoOnly = null;
         for (VideoStream v : s.getVideoOnlyStreams()) {
-            if (v.getFormat() == MediaFormat.MPEG_4 && v.getHeight() <= 720
+            if (v.getFormat() == MediaFormat.MPEG_4 && v.getHeight() <= maxHeight()
                     && (bestVideoOnly == null || v.getHeight() > bestVideoOnly.getHeight())) {
                 bestVideoOnly = v;
             }
@@ -397,6 +508,11 @@ public class MainActivity extends Activity {
             public void onPlaybackStateChanged(int st) {
                 if (st == Player.STATE_BUFFERING) status.setText("Buffering...");
                 else if (st == Player.STATE_READY) status.setText("Playing: " + playerTitle.getText());
+                else if (st == Player.STATE_ENDED && prefs.getBoolean("autonext", true)
+                        && queuePos >= 0 && queuePos + 1 < queue.size()) {
+                    queuePos++;
+                    play(queue.get(queuePos).url, queue.get(queuePos).name);
+                }
             }
         });
         playerView.setPlayer(player);
@@ -405,6 +521,7 @@ public class MainActivity extends Activity {
         player.setPlayWhenReady(true);
         playerTitle.setText(s.getName());
         current = s;
+        addHistory(Vid.of(s));
         playerBox.setVisibility(View.VISIBLE);
         playerActions.setVisibility(View.VISIBLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -445,7 +562,7 @@ public class MainActivity extends Activity {
 
     private void setModeQuiet(int m) {
         mode = m;
-        list.setAdapter(m == 2 ? subAdapterGet() : adapter);
+        list.setAdapter(m >= 2 ? subAdapterGet() : adapter);
     }
 
     private ArrayAdapter<String> subAdapterGet() {
@@ -580,7 +697,8 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     setModeQuiet(0);
                     items.clear();
-                    items.addAll(v);
+                    items.addAll(vids(v));
+                    listKind = "channel";
                     adapter.notifyDataSetChanged();
                     status.setText(name + ": " + v.size() + " videos");
                 });
@@ -616,7 +734,7 @@ public class MainActivity extends Activity {
                     }
                     runOnUiThread(() -> {
                         if (mode != 1) return;
-                        items.addAll(v);
+                        items.addAll(vids(v));
                         newFlags.addAll(fl);
                         adapter.notifyDataSetChanged();
                     });
@@ -696,6 +814,8 @@ public class MainActivity extends Activity {
                         getContentResolver().update(pending, cv, null, null);
                     }
                     final long fg = got;
+                    final String ref = pending != null ? pending.toString() : file.getAbsolutePath();
+                    recordDownload(filename, mime, ref);
                     runOnUiThread(() -> {
                         status.setText("Saved to Downloads: " + filename + " (" + (fg / 1024) + " KB)");
                         Toast.makeText(this, "Saved to Downloads: " + filename, Toast.LENGTH_LONG).show();
@@ -798,8 +918,215 @@ public class MainActivity extends Activity {
         download(best.getContent(), safeName(current.getName()) + ".m4a", "audio/mp4", current.getName());
     }
 
+    private List<String> plNames() {
+        List<String> r = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(prefs.getString("plnames", "[]"));
+            for (int i = 0; i < a.length(); i++) r.add(a.getString(i));
+        } catch (Exception ignored) {
+        }
+        return r;
+    }
+
+    private void savePlNames(List<String> n) {
+        JSONArray a = new JSONArray();
+        for (String x : n) a.put(x);
+        prefs.edit().putString("plnames", a.toString()).apply();
+    }
+
+    private void showPlaylists() {
+        setModeQuiet(3);
+        subLabels.clear();
+        subLabels.addAll(plNames());
+        subAdapterGet().notifyDataSetChanged();
+        status.setText(subLabels.isEmpty()
+                ? "No playlists. Open a video and tap Add to playlist."
+                : "Playlists. Tap to open, long-press to delete.");
+    }
+
+    private void openPlaylist(String name) {
+        setModeQuiet(0);
+        items.clear();
+        items.addAll(loadVids("pl_" + name));
+        listKind = "playlist:" + name;
+        adapter.notifyDataSetChanged();
+        status.setText("Playlist " + name + ": " + items.size() + " videos. Tap plays and continues to the next. Long-press removes.");
+    }
+
+    private void addToPlaylist() {
+        if (current == null) return;
+        final List<String> names = plNames();
+        String[] labels = new String[names.size() + 1];
+        for (int i = 0; i < names.size(); i++) labels[i] = names.get(i);
+        labels[names.size()] = "+ New playlist...";
+        new AlertDialog.Builder(this).setTitle("Add to playlist").setItems(labels, (d, which) -> {
+            if (which < names.size()) {
+                addTo(names.get(which));
+            } else {
+                final EditText et = new EditText(this);
+                new AlertDialog.Builder(this).setTitle("Playlist name").setView(et)
+                        .setPositiveButton("Create", (d2, w2) -> {
+                            String n = et.getText().toString().trim();
+                            if (n.isEmpty()) return;
+                            List<String> nn = plNames();
+                            if (!nn.contains(n)) {
+                                nn.add(n);
+                                savePlNames(nn);
+                            }
+                            addTo(n);
+                        }).setNegativeButton("Cancel", null).show();
+            }
+        }).show();
+    }
+
+    private void addTo(String name) {
+        List<Vid> l = loadVids("pl_" + name);
+        Vid v = Vid.of(current);
+        for (Vid x : l) {
+            if (x.url.equals(v.url)) {
+                Toast.makeText(this, "Already in " + name, Toast.LENGTH_SHORT).show();
+                return;
+            }
+        }
+        l.add(v);
+        saveVids("pl_" + name, l);
+        Toast.makeText(this, "Added to " + name, Toast.LENGTH_SHORT).show();
+    }
+
+    private void addHistory(Vid v) {
+        List<Vid> h = loadVids("history");
+        for (int i = h.size() - 1; i >= 0; i--) {
+            if (h.get(i).url.equals(v.url)) h.remove(i);
+        }
+        h.add(0, v);
+        while (h.size() > 200) h.remove(h.size() - 1);
+        saveVids("history", h);
+    }
+
+    private void showHistory() {
+        setModeQuiet(0);
+        items.clear();
+        items.addAll(loadVids("history"));
+        listKind = "history";
+        adapter.notifyDataSetChanged();
+        status.setText(items.isEmpty() ? "History is empty." : "History: " + items.size() + " videos. Long-press removes one.");
+    }
+
+    private void recordDownload(String name, String mime, String ref) {
+        try {
+            JSONArray a = new JSONArray(prefs.getString("dls", "[]"));
+            JSONObject o = new JSONObject();
+            o.put("name", name);
+            o.put("mime", mime);
+            o.put("ref", ref);
+            JSONArray n = new JSONArray();
+            n.put(o);
+            for (int i = 0; i < a.length() && i < 100; i++) n.put(a.get(i));
+            prefs.edit().putString("dls", n.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void showDownloads() {
+        setModeQuiet(4);
+        dls.clear();
+        subLabels.clear();
+        try {
+            JSONArray a = new JSONArray(prefs.getString("dls", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                dls.add(new String[]{o.getString("name"), o.getString("mime"), o.getString("ref")});
+                subLabels.add(o.getString("name"));
+            }
+        } catch (Exception ignored) {
+        }
+        subAdapterGet().notifyDataSetChanged();
+        status.setText(dls.isEmpty() ? "No downloads yet." : "Downloads made with this app. Tap to open.");
+    }
+
+    private void openDownload(int pos) {
+        if (pos >= dls.size()) return;
+        String[] d = dls.get(pos);
+        if (d[2].startsWith("content:")) {
+            try {
+                android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW);
+                i.setDataAndType(Uri.parse(d[2]), d[1]);
+                i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(i);
+            } catch (Throwable e) {
+                Toast.makeText(this, "No app to open it. File is in Downloads: " + d[0], Toast.LENGTH_LONG).show();
+            }
+        } else {
+            Toast.makeText(this, d[2], Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void loadKiosk(final String id, final String label) {
+        setModeQuiet(0);
+        status.setText("Loading " + label + "...");
+        io.execute(() -> {
+            try {
+                org.schabi.newpipe.extractor.kiosk.KioskExtractor<?> ke =
+                        ServiceList.YouTube.getKioskList().getExtractorById(id, null);
+                ke.fetchPage();
+                final List<StreamInfoItem> out = new ArrayList<>();
+                for (InfoItem it : ke.getInitialPage().getItems()) {
+                    if (it instanceof StreamInfoItem) out.add((StreamInfoItem) it);
+                }
+                runOnUiThread(() -> {
+                    items.clear();
+                    items.addAll(vids(out));
+                    listKind = "kiosk";
+                    adapter.notifyDataSetChanged();
+                    status.setText(label + ": " + out.size() + " videos");
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> status.setText(label + " failed: " + e));
+            }
+        });
+    }
+
+    private void showMore() {
+        final String[] labels = {"Playlists", "History", "Downloads", "Trending", "Trending music", "Trending gaming", "Live", "Settings"};
+        new AlertDialog.Builder(this).setItems(labels, (d, w) -> {
+            switch (w) {
+                case 0: showPlaylists(); break;
+                case 1: showHistory(); break;
+                case 2: showDownloads(); break;
+                case 3: loadKiosk("Trending", "Trending"); break;
+                case 4: loadKiosk("trending_music", "Trending music"); break;
+                case 5: loadKiosk("trending_gaming", "Trending gaming"); break;
+                case 6: loadKiosk("live", "Live"); break;
+                default: showSettings();
+            }
+        }).show();
+    }
+
+    private void showSettings() {
+        final String[] labels = {
+                "Max video quality (now " + maxHeight() + "p): tap to change",
+                "Autoplay next in list (now " + (prefs.getBoolean("autonext", true) ? "on" : "off") + "): tap to toggle",
+                "Clear history"};
+        new AlertDialog.Builder(this).setTitle("Settings").setItems(labels, (d, w) -> {
+            if (w == 0) {
+                final int[] opts = {360, 480, 720, 1080};
+                String[] ol = {"360p", "480p", "720p", "1080p"};
+                new AlertDialog.Builder(this).setTitle("Max video quality").setItems(ol, (d2, w2) -> {
+                    prefs.edit().putInt("maxh", opts[w2]).apply();
+                    Toast.makeText(this, "Max quality " + opts[w2] + "p", Toast.LENGTH_SHORT).show();
+                }).show();
+            } else if (w == 1) {
+                prefs.edit().putBoolean("autonext", !prefs.getBoolean("autonext", true)).apply();
+                Toast.makeText(this, "Autoplay next: " + (prefs.getBoolean("autonext", true) ? "on" : "off"), Toast.LENGTH_SHORT).show();
+            } else {
+                prefs.edit().putString("history", "[]").apply();
+                Toast.makeText(this, "History cleared", Toast.LENGTH_SHORT).show();
+            }
+        }).show();
+    }
+
     private void showAbout() {
-        String t = "YusufMawj 0.2.0\n\n"
+        String t = "YusufMawj 0.3.0\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -811,7 +1138,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton("OK", null).show();
     }
 
-    private class ResultAdapter extends ArrayAdapter<StreamInfoItem> {
+    private class ResultAdapter extends ArrayAdapter<Vid> {
         ResultAdapter() {
             super(MainActivity.this, 0, items);
         }
@@ -849,15 +1176,15 @@ public class MainActivity extends Activity {
             img = (ImageView) h[0];
             title = (TextView) h[1];
             sub = (TextView) h[2];
-            StreamInfoItem it = getItem(pos);
+            Vid it = getItem(pos);
             boolean isNew = mode == 1 && pos < newFlags.size() && newFlags.get(pos);
-            title.setText((isNew ? "[NEW] " : "") + it.getName());
-            long d = it.getDuration();
+            title.setText((isNew ? "[NEW] " : "") + it.name);
+            long d = it.dur;
             String dur = d > 0 ? String.format(Locale.US, "%d:%02d", d / 60, d % 60) : "live";
-            String when = it.getTextualUploadDate() == null ? "" : "  \u2022  " + it.getTextualUploadDate();
-            sub.setText(it.getUploaderName() + "  \u2022  " + dur + when);
+            String when = it.when == null ? "" : "  \u2022  " + it.when;
+            sub.setText((it.uploader == null ? "" : it.uploader) + "  \u2022  " + dur + when);
             img.setImageBitmap(null);
-            final String turl = it.getThumbnails().isEmpty() ? null : it.getThumbnails().get(0).getUrl();
+            final String turl = it.thumb;
             img.setTag(turl);
             if (turl != null) {
                 final ImageView fi = img;
@@ -877,4 +1204,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-}
+        }
