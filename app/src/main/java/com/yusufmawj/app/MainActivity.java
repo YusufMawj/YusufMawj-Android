@@ -33,6 +33,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.Spinner;
 import android.widget.Toast;
 
 import androidx.media3.common.MediaItem;
@@ -166,8 +167,26 @@ public class MainActivity extends Activity {
         }
     }
 
+    private int qOverride = 0;
+    private String qUrl = null;
+    private String playingUrl = null;
+    private long resumeMs = 0;
+    private org.schabi.newpipe.extractor.stream.SubtitlesStream playSub = null;
+    private String playSubUrl = null;
+    private int dlHeight = 0;
+    private String dlName = "";
+    private Button tbCc, tbQ, tbSp;
+    private final float[] speeds = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f};
+    private int speedIdx = 2;
+
     private int maxHeight() {
+        if (qOverride > 0 && qUrl != null && qUrl.equals(playingUrl)) return qOverride;
+        if (dlHeight > 0) return dlHeight;
         return prefs.getInt("maxh", 720);
+    }
+
+    private String baseName(StreamInfo s) {
+        return dlName != null && !dlName.trim().isEmpty() ? safeName(dlName.trim()) : safeName(s.getName());
     }
     private ResultAdapter adapter;
     private SharedPreferences prefs;
@@ -398,8 +417,31 @@ public class MainActivity extends Activity {
         bPl.setText("Add to playlist");
         bPl.setOnClickListener(v -> addToPlaylist());
         row2.addView(bPl, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout tb = new LinearLayout(this);
+        tb.setOrientation(LinearLayout.HORIZONTAL);
+        tbCc = new Button(this);
+        tbCc.setText("CC");
+        tbCc.setOnClickListener(v -> pickPlayCaption());
+        tbQ = new Button(this);
+        tbQ.setText("Quality");
+        tbQ.setOnClickListener(v -> pickQuality());
+        tbSp = new Button(this);
+        tbSp.setText("1x");
+        tbSp.setOnClickListener(v -> {
+            speedIdx = (speedIdx + 1) % speeds.length;
+            if (player != null) player.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(speeds[speedIdx]));
+            refreshToolbar();
+        });
+        Button tbList = new Button(this);
+        tbList.setText("Queue");
+        tbList.setOnClickListener(v -> showQueue());
+        tb.addView(tbCc, new LinearLayout.LayoutParams(0, -2, 1f));
+        tb.addView(tbQ, new LinearLayout.LayoutParams(0, -2, 1.2f));
+        tb.addView(tbSp, new LinearLayout.LayoutParams(0, -2, 1f));
+        tb.addView(tbList, new LinearLayout.LayoutParams(0, -2, 1.2f));
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(tb);
         box.addView(actions);
         box.addView(row2);
         playerActions = box;
@@ -527,6 +569,7 @@ public class MainActivity extends Activity {
     }
 
     private void startPlayer(StreamInfo s) {
+        playingUrl = s.getUrl();
         DefaultHttpDataSource.Factory dsf = new DefaultHttpDataSource.Factory()
                 .setUserAgent(AppDownloader.USER_AGENT)
                 .setAllowCrossProtocolRedirects(true);
@@ -567,6 +610,22 @@ public class MainActivity extends Activity {
             src = new HlsMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(s.getHlsUrl()));
             how = "HLS";
         }
+        if (src != null && playSub != null && playSubUrl != null && playSubUrl.equals(s.getUrl())) {
+            String sfx = playSub.getFormat().getSuffix();
+            String mt = "vtt".equals(sfx) ? "text/vtt" : "ttml".equals(sfx) ? "application/ttml+xml" : null;
+            if (mt != null) {
+                androidx.media3.common.MediaItem.SubtitleConfiguration sc =
+                        new androidx.media3.common.MediaItem.SubtitleConfiguration.Builder(Uri.parse(playSub.getContent()))
+                                .setMimeType(mt).setLanguage(playSub.getLanguageTag())
+                                .setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT).build();
+                src = new MergingMediaSource(src,
+                        new androidx.media3.exoplayer.source.SingleSampleMediaSource.Factory(dsf)
+                                .createMediaSource(sc, androidx.media3.common.C.TIME_UNSET));
+                how += " +CC " + playSub.getLanguageTag();
+            } else {
+                how += " (caption format " + sfx + " can't be shown in player)";
+            }
+        }
         if (src == null) {
             status.setText("No playable stream found for this video.");
             return;
@@ -596,12 +655,18 @@ public class MainActivity extends Activity {
         playerView.setPlayer(player);
         player.setMediaSource(src);
         player.prepare();
+        if (resumeMs > 0) {
+            player.seekTo(resumeMs);
+            resumeMs = 0;
+        }
+        player.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(speeds[speedIdx]));
         player.setPlayWhenReady(true);
         PlayerHolder.title = s.getName();
         PlayerHolder.uploader = s.getUploaderName() == null ? "" : s.getUploaderName();
         startPlaybackService();
         playerTitle.setText(s.getName());
         current = s;
+        refreshToolbar();
         addHistory(Vid.of(s));
         playerBox.setVisibility(View.VISIBLE);
         playerActions.setVisibility(View.VISIBLE);
@@ -942,8 +1007,14 @@ public class MainActivity extends Activity {
                     + " [" + st.getFormat().getSuffix() + "]";
         }
         new AlertDialog.Builder(this).setTitle("Captions").setItems(labels, (d, which) -> {
-            final org.schabi.newpipe.extractor.stream.SubtitlesStream st = subsList.get(which);
-            final String name = safeName(current.getName()) + "." + st.getLanguageTag() + "." + st.getFormat().getSuffix();
+            dlName = "";
+            downloadCaption(subsList.get(which));
+        }).show();
+    }
+
+    private void downloadCaption(final org.schabi.newpipe.extractor.stream.SubtitlesStream st) {
+        {
+            final String name = baseName(current) + "." + st.getLanguageTag() + "." + st.getFormat().getSuffix();
             final String url = st.getContent();
             status.setText("Downloading captions...");
             io.execute(() -> {
@@ -967,7 +1038,7 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> fail("Caption download failed: " + e));
                 }
             });
-        }).show();
+        }
     }
 
     private String saveBytes(byte[] data, String filename, String mime) throws java.io.IOException {
@@ -1170,7 +1241,7 @@ public class MainActivity extends Activity {
             final String vu = vo.getContent();
             final String auu = au.getContent();
             final int h = vo.getHeight();
-            final String name = safeName(s.getName()) + " " + h + "p.mp4";
+            final String name = dlName != null && !dlName.trim().isEmpty() ? baseName(s) + ".mp4" : safeName(s.getName()) + " " + h + "p.mp4";
             fail0("Downloading " + h + "p video + audio, then merging...");
             setActive(name, "starting", () -> downloadVideo());
             io.execute(() -> {
@@ -1210,7 +1281,7 @@ public class MainActivity extends Activity {
             return;
         }
         String ext = muxed.getFormat() == MediaFormat.WEBM ? "webm" : "mp4";
-        download(muxed.getContent(), safeName(s.getName()) + " " + muxed.getHeight() + "p." + ext,
+        download(muxed.getContent(), (dlName != null && !dlName.trim().isEmpty() ? baseName(s) : safeName(s.getName()) + " " + muxed.getHeight() + "p") + "." + ext,
                 "video/" + ext, s.getName());
     }
 
@@ -1229,7 +1300,7 @@ public class MainActivity extends Activity {
             status.setText("No m4a audio stream available.");
             return;
         }
-        download(best.getContent(), safeName(current.getName()) + ".m4a", "audio/mp4", current.getName());
+        download(best.getContent(), baseName(current) + ".m4a", "audio/mp4", current.getName());
     }
 
     private List<String> plNames() {
@@ -1411,12 +1482,89 @@ public class MainActivity extends Activity {
         status.setText(dls.isEmpty() ? "No downloads yet." : "Downloads (" + dls.size() + "). Tap an item for Open / Share / Delete.");
     }
 
+    private List<Integer> heightsFor(StreamInfo s) {
+        java.util.TreeSet<Integer> hs = new java.util.TreeSet<>(java.util.Collections.reverseOrder());
+        for (VideoStream v : s.getVideoOnlyStreams()) {
+            String codec = v.getCodec() == null ? "" : v.getCodec();
+            if (v.getFormat() == MediaFormat.MPEG_4 && codec.startsWith("avc1")) hs.add(v.getHeight());
+        }
+        for (VideoStream v : s.getVideoStreams()) hs.add(v.getHeight());
+        return new ArrayList<>(hs);
+    }
+
+    private void refreshToolbar() {
+        if (tbSp == null) return;
+        tbSp.setText(speeds[speedIdx] + "x");
+        boolean q = qOverride > 0 && qUrl != null && qUrl.equals(playingUrl);
+        tbQ.setText(q ? qOverride + "p" : "Quality");
+        boolean c = playSub != null && playSubUrl != null && playSubUrl.equals(playingUrl);
+        tbCc.setText(c ? "CC " + playSub.getLanguageTag() : "CC");
+    }
+
+    private void pickQuality() {
+        if (current == null) return;
+        final List<Integer> hs = heightsFor(current);
+        if (hs.isEmpty()) {
+            Toast.makeText(this, "No quality choices for this video", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] labels = new String[hs.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = hs.get(i) + "p";
+        new AlertDialog.Builder(this).setTitle("Quality").setItems(labels, (d1, w) -> {
+            qOverride = hs.get(w);
+            qUrl = current.getUrl();
+            resumeMs = player != null ? player.getCurrentPosition() : 0;
+            play(current.getUrl(), current.getName());
+        }).show();
+    }
+
+    private void pickPlayCaption() {
+        if (current == null) return;
+        final List<org.schabi.newpipe.extractor.stream.SubtitlesStream> sl = current.getSubtitles();
+        if (sl == null || sl.isEmpty()) {
+            Toast.makeText(this, "This video has no captions", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] labels = new String[sl.size() + 1];
+        labels[0] = "Off";
+        for (int i = 0; i < sl.size(); i++) {
+            org.schabi.newpipe.extractor.stream.SubtitlesStream st = sl.get(i);
+            labels[i + 1] = st.getDisplayLanguageName() + (st.isAutoGenerated() ? " (auto)" : "") + " [" + st.getFormat().getSuffix() + "]";
+        }
+        new AlertDialog.Builder(this).setTitle("Captions").setItems(labels, (d1, w) -> {
+            playSub = w == 0 ? null : sl.get(w - 1);
+            playSubUrl = current.getUrl();
+            resumeMs = player != null ? player.getCurrentPosition() : 0;
+            play(current.getUrl(), current.getName());
+        }).show();
+    }
+
+    private void showQueue() {
+        if (queue == null || queue.isEmpty()) {
+            Toast.makeText(this, "Queue is empty. Start a video from a list to build a queue.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] labels = new String[queue.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = (i == queuePos ? "\u25B6 " : "") + queue.get(i).name;
+        new AlertDialog.Builder(this).setTitle("Queue (" + queue.size() + ")").setItems(labels, (d1, w) -> {
+            queuePos = w;
+            play(queue.get(w).url, queue.get(w).name);
+        }).show();
+    }
+
     private void showDownloadDialog() {
         if (current == null) return;
+        final StreamInfo s = current;
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(20), dp(8), dp(20), dp(4));
+        final EditText fn = new EditText(this);
+        fn.setText(safeName(s.getName()));
+        fn.setSingleLine(true);
+        col.addView(fn);
         final android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
         rg.setOrientation(android.widget.RadioGroup.HORIZONTAL);
-        rg.setPadding(dp(16), dp(12), dp(16), dp(4));
-        String[] labels = {"Video", "Audio (m4a)", "Captions"};
+        String[] labels = {"Video", "Audio", "Captions"};
         for (int i = 0; i < 3; i++) {
             android.widget.RadioButton rb = new android.widget.RadioButton(this);
             rb.setText(labels[i]);
@@ -1424,13 +1572,50 @@ public class MainActivity extends Activity {
             rg.addView(rb);
         }
         rg.check(100);
-        new AlertDialog.Builder(this).setTitle("Download").setMessage(current.getName()
-                + "\nVideo: up to " + maxHeight() + "p (change in Settings)").setView(rg)
+        col.addView(rg);
+        final List<Integer> hs = heightsFor(s);
+        final Spinner qs = new Spinner(this);
+        List<String> ql = new ArrayList<>();
+        int sel = 0;
+        for (int i = 0; i < hs.size(); i++) {
+            ql.add(hs.get(i) + "p");
+            if (hs.get(i) <= maxHeight() && sel == 0 && (i == 0 || hs.get(i - 1) > maxHeight())) sel = i;
+        }
+        qs.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, ql));
+        qs.setSelection(sel);
+        col.addView(qs);
+        final List<org.schabi.newpipe.extractor.stream.SubtitlesStream> sl = s.getSubtitles() == null
+                ? new ArrayList<org.schabi.newpipe.extractor.stream.SubtitlesStream>() : s.getSubtitles();
+        final Spinner ls = new Spinner(this);
+        List<String> ll = new ArrayList<>();
+        for (org.schabi.newpipe.extractor.stream.SubtitlesStream st : sl) {
+            ll.add(st.getDisplayLanguageName() + (st.isAutoGenerated() ? " (auto)" : "") + " [" + st.getFormat().getSuffix() + "]");
+        }
+        if (ll.isEmpty()) ll.add("(no captions for this video)");
+        ls.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, ll));
+        ls.setVisibility(View.GONE);
+        col.addView(ls);
+        rg.setOnCheckedChangeListener((g, id) -> {
+            qs.setVisibility(id == 100 ? View.VISIBLE : View.GONE);
+            ls.setVisibility(id == 102 ? View.VISIBLE : View.GONE);
+        });
+        new AlertDialog.Builder(this).setTitle("Download").setView(col)
                 .setPositiveButton("OK", (d1, w1) -> {
                     int c = rg.getCheckedRadioButtonId();
-                    if (c == 100) downloadVideo();
-                    else if (c == 101) downloadAudio();
-                    else downloadCaptions();
+                    String typed = fn.getText().toString().trim();
+                    dlName = typed.equals(safeName(s.getName())) ? "" : typed;
+                    if (c == 100) {
+                        dlHeight = hs.isEmpty() ? 0 : hs.get(qs.getSelectedItemPosition());
+                        downloadVideo();
+                    } else if (c == 101) {
+                        downloadAudio();
+                    } else if (!sl.isEmpty()) {
+                        downloadCaption(sl.get(ls.getSelectedItemPosition()));
+                    } else {
+                        fail("This video has no captions available (the extractor returned 0 subtitle tracks).");
+                    }
+                    dlHeight = 0;
+                    dlName = "";
                 }).setNegativeButton("Cancel", null).show();
     }
 
@@ -1635,7 +1820,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.5.0\n\n"
+        String t = "YusufMawj 0.6.0\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -1713,4 +1898,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-                }
+                        }
