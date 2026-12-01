@@ -90,6 +90,7 @@ public class MainActivity extends Activity {
     private boolean dlCompact = false;
     private final List<Vid> items = new ArrayList<>();
     private String listKind = "search";
+    private LinearLayout liveTabs;
     private List<Vid> queue = new ArrayList<>();
     private int queuePos = -1;
     private final List<String[]> dls = new ArrayList<>();
@@ -321,6 +322,24 @@ public class MainActivity extends Activity {
         root.addView(status);
         chrome.add(status);
 
+        liveTabs = new LinearLayout(this);
+        liveTabs.setOrientation(LinearLayout.HORIZONTAL);
+        liveTabs.setBackgroundColor(Color.parseColor("#B71C1C"));
+        liveTabs.setVisibility(View.GONE);
+        final String[][] lt = {{"live", "Live"}, {"trending_music", "Music"}, {"trending_gaming", "Gaming"}, {"Trending", "Trending"}};
+        for (final String[] t : lt) {
+            Button tb = new Button(this);
+            tb.setText(t[1]);
+            tb.setAllCaps(true);
+            tb.setTextSize(12);
+            tb.setTextColor(Color.WHITE);
+            tb.setBackgroundColor(Color.TRANSPARENT);
+            tb.setOnClickListener(v -> loadKiosk(t[0], t[1]));
+            liveTabs.addView(tb, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        root.addView(liveTabs);
+        chrome.add(liveTabs);
+
         list = new ListView(this);
         list.setDividerHeight(0);
         adapter = new ResultAdapter();
@@ -428,7 +447,21 @@ public class MainActivity extends Activity {
             playerView.setResizeMode(md[resizeIdx]);
             ovFit.setText(nm[resizeIdx]);
         });
-        for (Button ob : new Button[]{ovFit, ovRot, ovFs}) {
+        Button ovPop = new Button(this);
+        ovPop.setText("Popup");
+        ovPop.setOnClickListener(v -> {
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                try {
+                    enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder()
+                            .setAspectRatio(new android.util.Rational(16, 9)).build());
+                } catch (Throwable e) {
+                    Toast.makeText(this, "Popup (PiP) not available: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            } else {
+                Toast.makeText(this, "Popup needs Android 8+", Toast.LENGTH_LONG).show();
+            }
+        });
+        for (Button ob : new Button[]{ovPop, ovFit, ovRot, ovFs}) {
             ob.setAllCaps(false);
             ob.setTextSize(12);
             ob.setMinWidth(0);
@@ -768,6 +801,7 @@ public class MainActivity extends Activity {
 
     private void setModeQuiet(int m) {
         mode = m;
+        if (liveTabs != null) liveTabs.setVisibility(View.GONE);
         if (dlBar != null) dlBar.setVisibility(m == 4 && playerBox.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
         list.setAdapter(m >= 2 ? subAdapterGet() : adapter);
     }
@@ -1994,6 +2028,7 @@ public class MainActivity extends Activity {
 
     private void loadKiosk(final String id, final String label) {
         setModeQuiet(0);
+        if (liveTabs != null) liveTabs.setVisibility(View.VISIBLE);
         status.setText("Loading " + label + "...");
         io.execute(() -> {
             try {
@@ -2114,7 +2149,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.9.0\n\n"
+        String t = "YusufMawj 0.10.0\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -2210,4 +2245,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-                            }
+                    }
