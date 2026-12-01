@@ -275,11 +275,57 @@ public class MainActivity extends Activity {
         });
     }
 
+    private static String dbg(String u) {
+        int i = u.indexOf("c=");
+        String c = "?";
+        if (i >= 0) {
+            int e = u.indexOf('&', i);
+            c = e < 0 ? u.substring(i + 2) : u.substring(i + 2, e);
+        }
+        return "[client " + c + (u.contains("clen=") ? ", clen" : ", no-clen") + "]";
+    }
+
+    private static String uaFor(String url) {
+        if (url.contains("c=ANDROID")) return "com.google.android.youtube/19.28.35 (Linux; U; Android 14; GB) gzip";
+        if (url.contains("c=IOS")) return "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)";
+        return AppDownloader.USER_AGENT;
+    }
+
+    private ProgressiveMediaSource.Factory pfFor(final String url) {
+        DefaultHttpDataSource.Factory f = new DefaultHttpDataSource.Factory()
+                .setUserAgent(uaFor(url))
+                .setAllowCrossProtocolRedirects(true);
+        androidx.media3.datasource.ResolvingDataSource.Factory r =
+                new androidx.media3.datasource.ResolvingDataSource.Factory(f, spec -> {
+                    String u = spec.uri.toString();
+                    int ci = u.indexOf("clen=");
+                    if (ci < 0 || u.contains("range=") || !u.contains("googlevideo.com")) return spec;
+                    int e = u.indexOf('&', ci);
+                    String num = e < 0 ? u.substring(ci + 5) : u.substring(ci + 5, e);
+                    long clen;
+                    try {
+                        clen = Long.parseLong(num);
+                    } catch (NumberFormatException ex) {
+                        return spec;
+                    }
+                    long end = clen - 1;
+                    if (spec.length != androidx.media3.common.C.LENGTH_UNSET) {
+                        end = Math.min(end, spec.position + spec.length - 1);
+                    }
+                    if (spec.position > end) return spec;
+                    return spec.buildUpon()
+                            .setUri(Uri.parse(u + "&range=" + spec.position + "-" + end))
+                            .setPosition(0)
+                            .setLength(androidx.media3.common.C.LENGTH_UNSET)
+                            .build();
+                });
+        return new ProgressiveMediaSource.Factory(r);
+    }
+
     private void startPlayer(StreamInfo s) {
         DefaultHttpDataSource.Factory dsf = new DefaultHttpDataSource.Factory()
                 .setUserAgent(AppDownloader.USER_AGENT)
                 .setAllowCrossProtocolRedirects(true);
-        ProgressiveMediaSource.Factory pf = new ProgressiveMediaSource.Factory(dsf);
 
         VideoStream bestVideoOnly = null;
         for (VideoStream v : s.getVideoOnlyStreams()) {
@@ -304,14 +350,14 @@ public class MainActivity extends Activity {
         String how = "";
         if (bestVideoOnly != null && bestAudio != null) {
             src = new MergingMediaSource(
-                    pf.createMediaSource(MediaItem.fromUri(bestVideoOnly.getContent())),
-                    pf.createMediaSource(MediaItem.fromUri(bestAudio.getContent())));
-            how = bestVideoOnly.getHeight() + "p video+audio";
+                    pfFor(bestVideoOnly.getContent()).createMediaSource(MediaItem.fromUri(bestVideoOnly.getContent())),
+                    pfFor(bestAudio.getContent()).createMediaSource(MediaItem.fromUri(bestAudio.getContent())));
+            how = bestVideoOnly.getHeight() + "p video+audio " + dbg(bestVideoOnly.getContent());
         } else if (bestMuxed != null) {
-            src = pf.createMediaSource(MediaItem.fromUri(bestMuxed.getContent()));
-            how = bestMuxed.getHeight() + "p";
+            src = pfFor(bestMuxed.getContent()).createMediaSource(MediaItem.fromUri(bestMuxed.getContent()));
+            how = bestMuxed.getHeight() + "p " + dbg(bestMuxed.getContent());
         } else if (bestAudio != null) {
-            src = pf.createMediaSource(MediaItem.fromUri(bestAudio.getContent()));
+            src = pfFor(bestAudio.getContent()).createMediaSource(MediaItem.fromUri(bestAudio.getContent()));
             how = "audio only";
         } else if (s.getHlsUrl() != null && !s.getHlsUrl().isEmpty()) {
             src = new HlsMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(s.getHlsUrl()));
@@ -326,7 +372,15 @@ public class MainActivity extends Activity {
         player.addListener(new Player.Listener() {
             @Override
             public void onPlayerError(PlaybackException error) {
-                status.setText("Playback error: " + error.getErrorCodeName());
+                Throwable c = error.getCause();
+                status.setText("Playback error: " + error.getErrorCodeName()
+                        + (c != null ? " / " + c : ""));
+            }
+
+            @Override
+            public void onPlaybackStateChanged(int st) {
+                if (st == Player.STATE_BUFFERING) status.setText("Buffering...");
+                else if (st == Player.STATE_READY) status.setText("Playing: " + playerTitle.getText());
             }
         });
         playerView.setPlayer(player);
