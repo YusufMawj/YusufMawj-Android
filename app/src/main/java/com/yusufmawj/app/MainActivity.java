@@ -81,6 +81,8 @@ public class MainActivity extends Activity {
             .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build();
     private ExoPlayer player;
+    private Player.Listener listener;
+    private final List<View> chrome = new ArrayList<>();
     private final List<Vid> items = new ArrayList<>();
     private String listKind = "search";
     private List<Vid> queue = new ArrayList<>();
@@ -186,7 +188,50 @@ public class MainActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT < 29) {
             requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
         }
+        if (PlayerHolder.player != null) {
+            player = PlayerHolder.player;
+            playerView.setPlayer(player);
+            playerTitle.setText(PlayerHolder.title);
+            playerBox.setVisibility(View.VISIBLE);
+            status.setText("Playing: " + PlayerHolder.title);
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
+        }
         handleIntent();
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        handleIntent();
+    }
+
+    @Override
+    public void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (android.os.Build.VERSION.SDK_INT >= 26 && prefs.getBoolean("pip", true)
+                && player != null && player.isPlaying() && playerBox.getVisibility() == View.VISIBLE) {
+            try {
+                enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder()
+                        .setAspectRatio(new android.util.Rational(16, 9)).build());
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inPip, android.content.res.Configuration c) {
+        super.onPictureInPictureModeChanged(inPip, c);
+        int vis = inPip ? View.GONE : View.VISIBLE;
+        for (View v : chrome) v.setVisibility(vis);
+        playerView.setUseController(!inPip);
+        playerTitle.setVisibility(vis);
+        playerActions.setVisibility(inPip || current == null ? View.GONE : View.VISIBLE);
+        ViewGroup.LayoutParams lp = playerBox.getLayoutParams();
+        lp.height = inPip ? ViewGroup.LayoutParams.MATCH_PARENT : dp(240);
+        playerBox.setLayoutParams(lp);
     }
 
     private void buildUi() {
@@ -221,6 +266,7 @@ public class MainActivity extends Activity {
         about.setOnClickListener(v -> showAbout());
         top.addView(about);
         root.addView(top);
+        chrome.add(top);
 
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
@@ -233,12 +279,14 @@ public class MainActivity extends Activity {
             nav.addView(nb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
         root.addView(nav);
+        chrome.add(nav);
 
         status = new TextView(this);
         status.setTextColor(Color.LTGRAY);
         status.setPadding(dp(4), dp(6), dp(4), dp(6));
         status.setText("Type a search or paste a YouTube link.");
         root.addView(status);
+        chrome.add(status);
 
         list = new ListView(this);
         list.setDividerHeight(0);
@@ -286,6 +334,7 @@ public class MainActivity extends Activity {
             return true;
         });
         root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        chrome.add(list);
 
         playerBox = new FrameLayout(this);
         playerBox.setVisibility(View.GONE);
@@ -494,9 +543,9 @@ public class MainActivity extends Activity {
             status.setText("No playable stream found for this video.");
             return;
         }
-        releasePlayer();
-        player = new ExoPlayer.Builder(this).build();
-        player.addListener(new Player.Listener() {
+        player = PlayerHolder.get(this);
+        if (listener != null) player.removeListener(listener);
+        listener = new Player.Listener() {
             @Override
             public void onPlayerError(PlaybackException error) {
                 Throwable c = error.getCause();
@@ -514,11 +563,15 @@ public class MainActivity extends Activity {
                     play(queue.get(queuePos).url, queue.get(queuePos).name);
                 }
             }
-        });
+        };
+        player.addListener(listener);
         playerView.setPlayer(player);
         player.setMediaSource(src);
         player.prepare();
         player.setPlayWhenReady(true);
+        PlayerHolder.title = s.getName();
+        PlayerHolder.uploader = s.getUploaderName() == null ? "" : s.getUploaderName();
+        startPlaybackService();
         playerTitle.setText(s.getName());
         current = s;
         addHistory(Vid.of(s));
@@ -528,11 +581,22 @@ public class MainActivity extends Activity {
         status.setText("Playing (" + how + "): " + s.getName());
     }
 
-    private void releasePlayer() {
-        if (player != null) {
-            player.release();
-            player = null;
+    private void startPlaybackService() {
+        try {
+            android.content.Intent i = new android.content.Intent(this, PlaybackService.class);
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+            else startService(i);
+        } catch (Throwable e) {
+            status.setText("Background service could not start: " + e);
         }
+    }
+
+    private void releasePlayer() {
+        if (player != null && listener != null) player.removeListener(listener);
+        listener = null;
+        player = null;
+        stopService(new android.content.Intent(this, PlaybackService.class));
+        PlayerHolder.release();
     }
 
     @Override
@@ -550,12 +614,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
-        if (player != null) player.pause();
+        if (player != null && !prefs.getBoolean("bg", true) && !(android.os.Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode())) player.pause();
     }
 
     @Override
     protected void onDestroy() {
-        releasePlayer();
+        if (player != null && listener != null) player.removeListener(listener);
+        if (player == null || !player.getPlayWhenReady()) releasePlayer();
         io.shutdownNow();
         super.onDestroy();
     }
@@ -1106,6 +1171,8 @@ public class MainActivity extends Activity {
         final String[] labels = {
                 "Max video quality (now " + maxHeight() + "p): tap to change",
                 "Autoplay next in list (now " + (prefs.getBoolean("autonext", true) ? "on" : "off") + "): tap to toggle",
+                "Background play (now " + (prefs.getBoolean("bg", true) ? "on" : "off") + "): tap to toggle",
+                "Picture-in-picture on Home (now " + (prefs.getBoolean("pip", true) ? "on" : "off") + "): tap to toggle",
                 "Clear history"};
         new AlertDialog.Builder(this).setTitle("Settings").setItems(labels, (d, w) -> {
             if (w == 0) {
@@ -1118,6 +1185,12 @@ public class MainActivity extends Activity {
             } else if (w == 1) {
                 prefs.edit().putBoolean("autonext", !prefs.getBoolean("autonext", true)).apply();
                 Toast.makeText(this, "Autoplay next: " + (prefs.getBoolean("autonext", true) ? "on" : "off"), Toast.LENGTH_SHORT).show();
+            } else if (w == 2) {
+                prefs.edit().putBoolean("bg", !prefs.getBoolean("bg", true)).apply();
+                Toast.makeText(this, "Background play: " + (prefs.getBoolean("bg", true) ? "on" : "off"), Toast.LENGTH_SHORT).show();
+            } else if (w == 3) {
+                prefs.edit().putBoolean("pip", !prefs.getBoolean("pip", true)).apply();
+                Toast.makeText(this, "Picture-in-picture: " + (prefs.getBoolean("pip", true) ? "on" : "off"), Toast.LENGTH_SHORT).show();
             } else {
                 prefs.edit().putString("history", "[]").apply();
                 Toast.makeText(this, "History cleared", Toast.LENGTH_SHORT).show();
@@ -1126,7 +1199,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.3.0\n\n"
+        String t = "YusufMawj 0.4.0\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -1204,4 +1277,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-}
+                    }
