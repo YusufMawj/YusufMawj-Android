@@ -383,21 +383,17 @@ public class MainActivity extends Activity {
         Button bSub = new Button(this);
         bSub.setText("Subscribe");
         bSub.setOnClickListener(v -> subscribeCurrent());
-        Button bVid = new Button(this);
-        bVid.setText("Download video");
-        bVid.setOnClickListener(v -> downloadVideo());
-        Button bAud = new Button(this);
-        bAud.setText("Download audio (m4a)");
-        bAud.setOnClickListener(v -> downloadAudio());
+        Button bDl = new Button(this);
+        bDl.setText("Download");
+        bDl.setOnClickListener(v -> showDownloadDialog());
+        Button bCast = new Button(this);
+        bCast.setText("Cast");
+        bCast.setOnClickListener(v -> showCastDialog());
         actions.addView(bSub, new LinearLayout.LayoutParams(0, -2, 1f));
-        actions.addView(bVid, new LinearLayout.LayoutParams(0, -2, 1.3f));
-        actions.addView(bAud, new LinearLayout.LayoutParams(0, -2, 1.3f));
+        actions.addView(bDl, new LinearLayout.LayoutParams(0, -2, 1f));
+        actions.addView(bCast, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
-        Button bCap = new Button(this);
-        bCap.setText("Download captions");
-        bCap.setOnClickListener(v -> downloadCaptions());
-        row2.addView(bCap, new LinearLayout.LayoutParams(0, -2, 1f));
         Button bPl = new Button(this);
         bPl.setText("Add to playlist");
         bPl.setOnClickListener(v -> addToPlaylist());
@@ -1415,6 +1411,58 @@ public class MainActivity extends Activity {
         status.setText(dls.isEmpty() ? "No downloads yet." : "Downloads (" + dls.size() + "). Tap an item for Open / Share / Delete.");
     }
 
+    private void showDownloadDialog() {
+        if (current == null) return;
+        final android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
+        rg.setOrientation(android.widget.RadioGroup.HORIZONTAL);
+        rg.setPadding(dp(16), dp(12), dp(16), dp(4));
+        String[] labels = {"Video", "Audio (m4a)", "Captions"};
+        for (int i = 0; i < 3; i++) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setText(labels[i]);
+            rb.setId(100 + i);
+            rg.addView(rb);
+        }
+        rg.check(100);
+        new AlertDialog.Builder(this).setTitle("Download").setMessage(current.getName()
+                + "\nVideo: up to " + maxHeight() + "p (change in Settings)").setView(rg)
+                .setPositiveButton("OK", (d1, w1) -> {
+                    int c = rg.getCheckedRadioButtonId();
+                    if (c == 100) downloadVideo();
+                    else if (c == 101) downloadAudio();
+                    else downloadCaptions();
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void showCastDialog() {
+        if (current == null) return;
+        String[] opts = {"Cast screen (system, mirrors this phone)", "Open in YouTube app (has Cast button)", "Send stream to another player app"};
+        new AlertDialog.Builder(this).setTitle("Cast / external").setItems(opts, (d1, w) -> {
+            try {
+                if (w == 0) {
+                    startActivity(new android.content.Intent(android.provider.Settings.ACTION_CAST_SETTINGS));
+                } else if (w == 1) {
+                    android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(current.getUrl()));
+                    startActivity(i);
+                } else {
+                    VideoStream m = null;
+                    for (VideoStream v : current.getVideoStreams()) {
+                        if (m == null || v.getHeight() > m.getHeight()) m = v;
+                    }
+                    if (m == null) {
+                        Toast.makeText(this, "No single-file stream for this video; use the other options.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW);
+                    i.setDataAndType(Uri.parse(m.getContent()), "video/*");
+                    startActivity(android.content.Intent.createChooser(i, "Play / cast with"));
+                }
+            } catch (Throwable e) {
+                Toast.makeText(this, "Cast failed: " + e, Toast.LENGTH_LONG).show();
+            }
+        }).show();
+    }
+
     private void clearDownloads(boolean files) {
         try {
             JSONArray a = new JSONArray(prefs.getString("dls", "[]"));
@@ -1587,7 +1635,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.4.2\n\n"
+        String t = "YusufMawj 0.5.0\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -1665,4 +1713,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-                                }
+                }
