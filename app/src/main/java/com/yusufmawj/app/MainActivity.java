@@ -397,6 +397,39 @@ public class MainActivity extends Activity {
         playerTitle.setBackgroundColor(Color.parseColor("#88000000"));
         playerTitle.setPadding(dp(8), dp(4), dp(8), dp(4));
         playerBox.addView(playerTitle, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        LinearLayout ov = new LinearLayout(this);
+        ov.setOrientation(LinearLayout.HORIZONTAL);
+        ovFs = new Button(this);
+        ovFs.setText("Full");
+        ovFs.setOnClickListener(v -> toggleFullscreen());
+        ovRot = new Button(this);
+        ovRot.setText("Rotate");
+        ovRot.setOnClickListener(v -> setRequestedOrientation(
+                getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                        ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+                        : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE));
+        ovFit = new Button(this);
+        ovFit.setText("Fit");
+        ovFit.setOnClickListener(v -> {
+            resizeIdx = (resizeIdx + 1) % 3;
+            int[] md = {androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                    androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL,
+                    androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM};
+            String[] nm = {"Fit", "Fill", "Zoom"};
+            playerView.setResizeMode(md[resizeIdx]);
+            ovFit.setText(nm[resizeIdx]);
+        });
+        for (Button ob : new Button[]{ovFit, ovRot, ovFs}) {
+            ob.setAllCaps(false);
+            ob.setTextSize(12);
+            ob.setMinWidth(0);
+            ob.setMinHeight(0);
+            ob.setPadding(dp(10), dp(4), dp(10), dp(4));
+            ov.addView(ob, new LinearLayout.LayoutParams(-2, dp(34)));
+        }
+        FrameLayout.LayoutParams ovLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        ovLp.topMargin = dp(34);
+        playerBox.addView(ov, ovLp);
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         Button bSub = new Button(this);
@@ -694,6 +727,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (fullscreen) {
+            toggleFullscreen();
+            return;
+        }
         if (playerBox.getVisibility() == View.VISIBLE) {
             releasePlayer();
             playerBox.setVisibility(View.GONE);
@@ -1734,6 +1771,36 @@ public class MainActivity extends Activity {
         }
     }
 
+    private Button ovFs, ovRot, ovFit;
+    private boolean fullscreen = false;
+    private int resizeIdx = 0;
+
+    @SuppressWarnings("deprecation")
+    private void toggleFullscreen() {
+        fullscreen = !fullscreen;
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) playerBox.getLayoutParams();
+        if (fullscreen) {
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            for (View v : chrome) v.setVisibility(View.GONE);
+            if (dlBar != null) dlBar.setVisibility(View.GONE);
+            playerActions.setVisibility(View.GONE);
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            ovFs.setText("Exit full");
+        } else {
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            for (View v : chrome) v.setVisibility(View.VISIBLE);
+            if (dlBar != null) dlBar.setVisibility(mode == 4 ? View.VISIBLE : View.GONE);
+            playerActions.setVisibility(View.VISIBLE);
+            lp.height = dp(240);
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            ovFs.setText("Full");
+        }
+        playerBox.setLayoutParams(lp);
+    }
+
     private void startCasting() {
         if (castPlayer == null || current == null) {
             status.setText("Cast device connected. Play a video, then tap Cast to send it.");
@@ -1989,7 +2056,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.7.2\n\n"
+        String t = "YusufMawj 0.8.0\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -2067,4 +2134,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-                    }
+                }
