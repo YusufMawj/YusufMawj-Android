@@ -267,10 +267,19 @@ public class MainActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setBackgroundColor(Color.parseColor("#E53935"));
+        top.setPadding(dp(4), dp(4), dp(4), dp(4));
+        Button burger = new Button(this);
+        burger.setText("\u2630");
+        burger.setTextSize(20);
+        burger.setTextColor(Color.WHITE);
+        burger.setBackgroundColor(Color.TRANSPARENT);
+        burger.setOnClickListener(v -> showDrawer());
+        top.addView(burger, new LinearLayout.LayoutParams(dp(52), -2));
 
         input = new EditText(this);
         input.setHint("Search YouTube or paste a link");
-        input.setHintTextColor(Color.GRAY);
+        input.setHintTextColor(Color.parseColor("#FFCDD2"));
         input.setTextColor(Color.WHITE);
         input.setSingleLine(true);
         input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -2008,6 +2017,55 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void showDrawer() {
+        final FrameLayout scrim = new FrameLayout(this);
+        scrim.setBackgroundColor(Color.parseColor("#99000000"));
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(Color.parseColor("#F5F5F5"));
+        TextView head = new TextView(this);
+        head.setText("YusufMawj");
+        head.setTextColor(Color.WHITE);
+        head.setTextSize(24);
+        head.setTypeface(null, android.graphics.Typeface.BOLD);
+        head.setBackgroundColor(Color.parseColor("#E53935"));
+        head.setPadding(dp(20), dp(48), dp(20), dp(24));
+        panel.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        final String[] labels = {"Subscriptions", "What's New", "Bookmarked Playlists", "Downloads", "History",
+                "Gaming trends", "Trending music", "Trending", "Live", "Settings", "About & FAQ"};
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            TextView t = new TextView(this);
+            t.setText(labels[i]);
+            t.setTextColor(Color.parseColor("#202124"));
+            t.setTextSize(16);
+            t.setPadding(dp(20), dp(14), dp(20), dp(14));
+            t.setOnClickListener(v -> {
+                ((ViewGroup) scrim.getParent()).removeView(scrim);
+                switch (idx) {
+                    case 0: setMode(2); break;
+                    case 1: setMode(1); break;
+                    case 2: showPlaylists(); break;
+                    case 3: showDownloads(); break;
+                    case 4: showHistory(); break;
+                    case 5: loadKiosk("trending_gaming", "Gaming trends"); break;
+                    case 6: loadKiosk("trending_music", "Trending music"); break;
+                    case 7: loadKiosk("Trending", "Trending"); break;
+                    case 8: loadKiosk("live", "Live"); break;
+                    case 9: showSettings(); break;
+                    default: showAbout();
+                }
+            });
+            panel.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        }
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(panel);
+        sv.setBackgroundColor(Color.parseColor("#F5F5F5"));
+        scrim.addView(sv, new FrameLayout.LayoutParams(dp(280), -1));
+        scrim.setOnClickListener(v -> ((ViewGroup) scrim.getParent()).removeView(scrim));
+        addContentView(scrim, new ViewGroup.LayoutParams(-1, -1));
+    }
+
     private void showMore() {
         final String[] labels = {"Playlists", "History", "Downloads", "Trending", "Trending music", "Trending gaming", "Live", "Settings"};
         new AlertDialog.Builder(this).setItems(labels, (d, w) -> {
@@ -2056,7 +2114,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.8.0\n\n"
+        String t = "YusufMawj 0.9.0\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -2079,13 +2137,23 @@ public class MainActivity extends Activity {
             ImageView img;
             TextView title;
             TextView sub;
+            TextView badge = null;
             if (cv == null) {
                 row = new LinearLayout(MainActivity.this);
                 row.setPadding(dp(4), dp(6), dp(4), dp(6));
                 img = new ImageView(MainActivity.this);
                 img.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 img.setBackgroundColor(Color.DKGRAY);
-                row.addView(img, new LinearLayout.LayoutParams(dp(128), dp(72)));
+                FrameLayout fl = new FrameLayout(MainActivity.this);
+                fl.addView(img, new FrameLayout.LayoutParams(-1, -1));
+                badge = new TextView(MainActivity.this);
+                badge.setTextColor(Color.WHITE);
+                badge.setTextSize(11);
+                badge.setPadding(dp(4), dp(1), dp(4), dp(1));
+                FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+                blp.setMargins(0, 0, dp(3), dp(3));
+                fl.addView(badge, blp);
+                row.addView(fl, new LinearLayout.LayoutParams(dp(128), dp(72)));
                 LinearLayout col = new LinearLayout(MainActivity.this);
                 col.setOrientation(LinearLayout.VERTICAL);
                 col.setPadding(dp(10), 0, 0, 0);
@@ -2098,7 +2166,7 @@ public class MainActivity extends Activity {
                 col.addView(title);
                 col.addView(sub);
                 row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
-                row.setTag(new Object[]{img, title, sub});
+                row.setTag(new Object[]{img, title, sub, badge});
             } else {
                 row = (LinearLayout) cv;
             }
@@ -2106,13 +2174,21 @@ public class MainActivity extends Activity {
             img = (ImageView) h[0];
             title = (TextView) h[1];
             sub = (TextView) h[2];
+            badge = (TextView) h[3];
             Vid it = getItem(pos);
             boolean isNew = mode == 1 && pos < newFlags.size() && newFlags.get(pos);
             title.setText((isNew ? "[NEW] " : "") + it.name);
             long d = it.dur;
             String dur = d > 0 ? String.format(Locale.US, "%d:%02d", d / 60, d % 60) : "live";
             String when = it.when == null ? "" : "  \u2022  " + it.when;
-            sub.setText((it.uploader == null ? "" : it.uploader) + "  \u2022  " + dur + when);
+            sub.setText((it.uploader == null ? "" : it.uploader) + (it.when == null ? "" : "  \u2022  " + it.when));
+            if (d > 0) {
+                badge.setText(dur);
+                badge.setBackgroundColor(Color.parseColor("#CC000000"));
+            } else {
+                badge.setText("LIVE");
+                badge.setBackgroundColor(Color.parseColor("#E53935"));
+            }
             img.setImageBitmap(null);
             final String turl = it.thumb;
             img.setTag(turl);
@@ -2134,4 +2210,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-                }
+                            }
