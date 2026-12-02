@@ -93,6 +93,9 @@ public class MainActivity extends Activity {
     private final List<Vid> items = new ArrayList<>();
     private String listKind = "search";
     private LinearLayout liveTabs;
+    private Button retryBtn;
+    private String lastKioskId, lastKioskLabel;
+    private int kioskReq = 0;
     private List<Vid> queue = new ArrayList<>();
     private int queuePos = -1;
     private final List<String[]> dls = new ArrayList<>();
@@ -366,6 +369,14 @@ public class MainActivity extends Activity {
         }
         root.addView(liveTabs);
         chrome.add(liveTabs);
+        retryBtn = new Button(this);
+        retryBtn.setText("Retry / \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629");
+        retryBtn.setVisibility(View.GONE);
+        retryBtn.setOnClickListener(v -> {
+            if (lastKioskId != null) loadKiosk(lastKioskId, lastKioskLabel);
+        });
+        root.addView(retryBtn);
+        chrome.add(retryBtn);
 
         feedBar = new LinearLayout(this);
         feedBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -858,7 +869,9 @@ public class MainActivity extends Activity {
 
     private void setModeQuiet(int m) {
         mode = m;
+        kioskReq++;
         if (liveTabs != null) liveTabs.setVisibility(View.GONE);
+        if (retryBtn != null) retryBtn.setVisibility(View.GONE);
         if (feedBar != null) feedBar.setVisibility(m == 1 ? View.VISIBLE : View.GONE);
         if (dlBar != null) dlBar.setVisibility(m == 4 && playerBox.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
         list.setAdapter(m >= 2 ? subAdapterGet() : adapter);
@@ -2147,35 +2160,101 @@ public class MainActivity extends Activity {
         }).show();
     }
 
+    private boolean online() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            android.net.NetworkInfo ni = cm.getActiveNetworkInfo();
+            return ni != null && ni.isConnected();
+        } catch (Throwable e) {
+            return true;
+        }
+    }
+
+    private List<StreamInfoItem> kioskItems(String id) throws Exception {
+        org.schabi.newpipe.extractor.kiosk.KioskExtractor<?> ke =
+                ServiceList.YouTube.getKioskList().getExtractorById(id, null);
+        ke.fetchPage();
+        List<StreamInfoItem> out = new ArrayList<>();
+        for (InfoItem it : ke.getInitialPage().getItems()) {
+            if (it instanceof StreamInfoItem) out.add((StreamInfoItem) it);
+        }
+        return out;
+    }
+
+    private List<StreamInfoItem> searchItems(String q, String filter) throws Exception {
+        SearchInfo si = SearchInfo.getInfo(ServiceList.YouTube,
+                ServiceList.YouTube.getSearchQHFactory().fromQuery(q, Collections.singletonList(filter), ""));
+        List<StreamInfoItem> out = new ArrayList<>();
+        for (InfoItem it : si.getRelatedItems()) {
+            if (it instanceof StreamInfoItem) out.add((StreamInfoItem) it);
+        }
+        return out;
+    }
+
+    /** Loads a YouTube kiosk. YouTube retired its Trending page and the Music trends list is empty, so those two fall back to a labelled search. */
     private void loadKiosk(final String id, final String label) {
         setModeQuiet(0);
+        lastKioskId = id;
+        lastKioskLabel = label;
+        final int req = kioskReq;
         if (liveTabs != null) liveTabs.setVisibility(View.VISIBLE);
+        items.clear();
+        adapter.notifyDataSetChanged();
         status.setText("Loading " + label + "...");
+        if (!online()) {
+            status.setText("Offline: no internet connection. Check the connection and press Retry.");
+            retryBtn.setVisibility(View.VISIBLE);
+            return;
+        }
         io.execute(() -> {
             try {
-                org.schabi.newpipe.extractor.kiosk.KioskExtractor<?> ke =
-                        ServiceList.YouTube.getKioskList().getExtractorById(id, null);
-                ke.fetchPage();
-                final List<StreamInfoItem> out = new ArrayList<>();
-                for (InfoItem it : ke.getInitialPage().getItems()) {
-                    if (it instanceof StreamInfoItem) out.add((StreamInfoItem) it);
+                List<StreamInfoItem> out = new ArrayList<>();
+                String note = "";
+                try {
+                    out = kioskItems(id);
+                } catch (Throwable e) {
+                    android.util.Log.w("Mawj", "kiosk " + id + " failed: " + e);
+                    if (!"Trending".equals(id) && !"trending_music".equals(id)) throw e;
                 }
+                if (out.isEmpty() && ("Trending".equals(id) || "trending_music".equals(id))) {
+                    android.util.Log.w("Mawj", "kiosk " + id + " is empty on YouTube, using search fallback");
+                    if ("Trending".equals(id)) {
+                        out = searchItems("trending now", YoutubeSearchQueryHandlerFactory.VIDEOS);
+                    } else {
+                        out = searchItems("top music hits this week", YoutubeSearchQueryHandlerFactory.MUSIC_VIDEOS);
+                        if (out.isEmpty()) out = searchItems("top music hits this week", YoutubeSearchQueryHandlerFactory.VIDEOS);
+                    }
+                    note = " (search-based: YouTube no longer publishes this list)";
+                }
+                java.util.LinkedHashMap<String, StreamInfoItem> uniq = new java.util.LinkedHashMap<>();
+                for (StreamInfoItem it : out) {
+                    if (!uniq.containsKey(it.getUrl())) uniq.put(it.getUrl(), it);
+                }
+                final List<StreamInfoItem> fin = new ArrayList<>(uniq.values());
+                final String fnote = note;
                 runOnUiThread(() -> {
+                    if (req != kioskReq) return;
                     items.clear();
-                    items.addAll(vids(out));
+                    items.addAll(vids(fin));
                     listKind = "kiosk";
                     adapter.notifyDataSetChanged();
-                    status.setText(label + ": " + out.size() + " videos");
+                    if (fin.isEmpty()) {
+                        status.setText(label + ": YouTube returned no videos for this list (not a connection error). Press Retry.");
+                        retryBtn.setVisibility(View.VISIBLE);
+                    } else {
+                        status.setText(label + ": " + fin.size() + " videos" + fnote);
+                        retryBtn.setVisibility(View.GONE);
+                    }
                 });
             } catch (Throwable e) {
-                if ("Trending".equals(id)) {
-                    runOnUiThread(() -> {
-                        loadKiosk("trending_music", "Music trends");
-                        Toast.makeText(this, "YouTube's main Trending page can't be read right now (extractor limit). Showing Music trends instead.", Toast.LENGTH_LONG).show();
-                    });
-                } else {
-                    runOnUiThread(() -> status.setText(label + " failed: " + e));
-                }
+                android.util.Log.w("Mawj", "kiosk " + id + " error: " + e);
+                runOnUiThread(() -> {
+                    if (req != kioskReq) return;
+                    items.clear();
+                    adapter.notifyDataSetChanged();
+                    status.setText((online() ? label + " could not be loaded (YouTube or network error). " : "Offline: no internet connection. ") + "Press Retry.");
+                    retryBtn.setVisibility(View.VISIBLE);
+                });
             }
         });
     }
