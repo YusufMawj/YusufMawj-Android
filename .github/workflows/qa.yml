@@ -62,7 +62,7 @@ jobs:
                   tests.append("%s %s.%s %s %s" % (kind, tc.get("classname").split(".")[-1], tc.get("name"), st, msg))
           emit("TESTS", tests)
           lint = []
-          for f in glob.glob("app/build/reports/lint-results-debug.xml"):
+          for f in glob.glob("app/build/reports/lint-results-*ebug.xml"):
               r = ET.parse(f).getroot()
               iss = r.findall("issue")
               lint.append("total=%d" % len(iss))
@@ -72,6 +72,10 @@ jobs:
           emit("LINT", lint)
           rel = ["RELEASE APK %s %d bytes" % (f, os.path.getsize(f)) for f in glob.glob("app/build/outputs/apk/**/release/*.apk", recursive=True)]
           emit("RELEASE", rel)
+          pr = []
+          for f in glob.glob("app/build/probe*.txt"):
+              pr += open(f).read().splitlines()
+          emit("PROBE", pr)
           PY
       - name: Publish screenshots
         if: always()
