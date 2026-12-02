@@ -1,0 +1,17 @@
+YusufMawj is an unofficial YouTube client for Android, built on the open-source NewPipeExtractor library. It is not affiliated with YouTube, Google or NewPipe.
+
+Features:
+- Search YouTube, or paste or share a video link into the app
+- Play video and audio with Media3 ExoPlayer
+- Follow channels locally on your phone (no YouTube account, nothing is synced to Google)
+- Feed of followed channels, newest first
+- Download videos, audio (MP3) and captions
+- Export and import your followed channels and settings as a file
+- Cast to other devices through the system Cast screen or by sending the stream to another player app
+
+Notes:
+- The F-Droid build does not include the Google Cast library. Use "Cast screen" or "Send stream to another player app" instead.
+- Follows are stored only on your device. They are not YouTube subscriptions.
+- Free software, GPL-3.0-or-later. YouTube content use may be subject to YouTube's Terms of Service.
+
+Source code: https://github.com/YusufMawj/YusufMawj-Android
