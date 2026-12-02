@@ -14,10 +14,11 @@ jobs:
       - name: Apply the diff named in PATCH
         run: |
           S=$(cat PATCH | tr -d '[:space:]')
-          patch -l -p1 --dry-run < patches/$S
+          echo "::notice title=PATCHSTEP::file=$S $(wc -l < patches/$S) lines; $(patch --version | head -1)"
+          if ! out=$(patch -l -p1 --dry-run < patches/$S 2>&1); then echo "::error title=PATCHFAIL::$(echo "$out" | tr '\n' ' ' | cut -c1-400)"; exit 1; fi
           patch -l -p1 < patches/$S
           git config user.name "github-actions"
           git config user.email "actions@users.noreply.github.com"
           git add -A
           git diff --cached --quiet || git commit -m "Apply patches/$S"
-          git push
+          if ! out=$(git push 2>&1); then echo "::error title=PUSHFAIL::$(echo "$out" | tr '\n' ' ' | cut -c1-400)"; exit 1; fi
