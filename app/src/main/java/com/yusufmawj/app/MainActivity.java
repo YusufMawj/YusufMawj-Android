@@ -2199,7 +2199,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.10.2\n\n"
+        String t = "YusufMawj 0.10.3\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -2295,4 +2295,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-            }
+}
