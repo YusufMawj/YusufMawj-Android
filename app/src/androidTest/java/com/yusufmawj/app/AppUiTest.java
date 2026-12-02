@@ -102,7 +102,7 @@ public class AppUiTest {
     public void aboutShowsLicense() {
         onView(withText("i")).perform(click());
         assertTrue("About title missing", device.wait(androidx.test.uiautomator.Until.hasObject(By.text("About")), 5000));
-        assertTrue("GPL text missing", device.wait(androidx.test.uiautomator.Until.hasObject(By.textContains("GPL")), 3000));
+        onView(withText(org.hamcrest.Matchers.containsString("GPL-3.0"))).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).check(matches(isDisplayed()));
     }
 
     @Test
