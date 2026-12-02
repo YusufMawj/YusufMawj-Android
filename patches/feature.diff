@@ -1,0 +1,327 @@
+--- a/app/src/main/java/com/yusufmawj/app/MainActivity.java
++++ b/app/src/main/java/com/yusufmawj/app/MainActivity.java
+@@ -101,6 +101,7 @@
+         String url, name, uploader, thumb, when;
+         long dur;
+         long ts; // publish time in epoch millis, 0 = unknown
++        String chan; // subscribed channel this item came from (feed only)
+         boolean fresh;
+ 
+         /** Newest first by real publish time; unknown dates go last; stable for equal times. */
+@@ -366,6 +367,37 @@
+         root.addView(liveTabs);
+         chrome.add(liveTabs);
+ 
++        feedBar = new LinearLayout(this);
++        feedBar.setOrientation(LinearLayout.HORIZONTAL);
++        feedBar.setVisibility(View.GONE);
++        bFfChan = new Button(this);
++        bFfChan.setAllCaps(false);
++        bFfChan.setOnClickListener(v -> pickFeedChannel());
++        bFfOrder = new Button(this);
++        bFfOrder.setAllCaps(false);
++        bFfOrder.setOnClickListener(v -> {
++            prefs.edit().putInt("ff_order", ffOrder() == FeedFilter.NEWEST ? FeedFilter.OLDEST : FeedFilter.NEWEST).apply();
++            applyFeedFilter();
++        });
++        bFfWatch = new Button(this);
++        bFfWatch.setAllCaps(false);
++        bFfWatch.setOnClickListener(v -> {
++            prefs.edit().putInt("ff_watch", (ffWatch() + 1) % 3).apply();
++            applyFeedFilter();
++        });
++        Button bFfReset = new Button(this);
++        bFfReset.setText("\u21BA");
++        bFfReset.setOnClickListener(v -> {
++            prefs.edit().remove("ff_chan").remove("ff_order").remove("ff_watch").apply();
++            applyFeedFilter();
++        });
++        feedBar.addView(bFfChan, new LinearLayout.LayoutParams(0, -2, 2.2f));
++        feedBar.addView(bFfOrder, new LinearLayout.LayoutParams(0, -2, 1.2f));
++        feedBar.addView(bFfWatch, new LinearLayout.LayoutParams(0, -2, 1.5f));
++        feedBar.addView(bFfReset, new LinearLayout.LayoutParams(0, -2, 0.7f));
++        root.addView(feedBar);
++        chrome.add(feedBar);
++
+         list = new ListView(this);
+         list.setDividerHeight(0);
+         adapter = new ResultAdapter();
+@@ -536,7 +568,11 @@
+         Button tbList = new Button(this);
+         tbList.setText("Queue");
+         tbList.setOnClickListener(v -> showQueue());
++        Button tbAu = new Button(this);
++        tbAu.setText("Audio");
++        tbAu.setOnClickListener(v -> pickAudioTrack());
+         tb.addView(tbCc, new LinearLayout.LayoutParams(0, -2, 1f));
++        tb.addView(tbAu, new LinearLayout.LayoutParams(0, -2, 1.1f));
+         tb.addView(tbQ, new LinearLayout.LayoutParams(0, -2, 1.2f));
+         tb.addView(tbSp, new LinearLayout.LayoutParams(0, -2, 1f));
+         tb.addView(tbList, new LinearLayout.LayoutParams(0, -2, 1.2f));
+@@ -682,13 +718,7 @@
+                 bestVideoOnly = v;
+             }
+         }
+-        AudioStream bestAudio = null;
+-        for (AudioStream a : s.getAudioStreams()) {
+-            if (a.getFormat() == MediaFormat.M4A
+-                    && (bestAudio == null || a.getAverageBitrate() > bestAudio.getAverageBitrate())) {
+-                bestAudio = a;
+-            }
+-        }
++        AudioStream bestAudio = AudioPick.pick(s.getAudioStreams(), audioTrackFor(s.getUrl()));
+         VideoStream bestMuxed = null;
+         for (VideoStream v : s.getVideoStreams()) {
+             if (bestMuxed == null || v.getHeight() > bestMuxed.getHeight()) bestMuxed = v;
+@@ -711,6 +741,7 @@
+             src = new HlsMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(s.getHlsUrl()));
+             how = "HLS";
+         }
++        if (bestAudio != null && how.contains("video+audio")) how += " | audio " + AudioPick.label(bestAudio);
+         if (src != null && playSub != null && playSubUrl != null && playSubUrl.equals(s.getUrl())) {
+             String sfx = playSub.getFormat().getSuffix();
+             String mt = "vtt".equals(sfx) ? "text/vtt" : "ttml".equals(sfx) ? "application/ttml+xml" : null;
+@@ -828,6 +859,7 @@
+     private void setModeQuiet(int m) {
+         mode = m;
+         if (liveTabs != null) liveTabs.setVisibility(View.GONE);
++        if (feedBar != null) feedBar.setVisibility(m == 1 ? View.VISIBLE : View.GONE);
+         if (dlBar != null) dlBar.setVisibility(m == 4 && playerBox.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
+         list.setAdapter(m >= 2 ? subAdapterGet() : adapter);
+     }
+@@ -975,6 +1007,115 @@
+         });
+     }
+ 
++    private LinearLayout feedBar;
++    private Button bFfChan, bFfOrder, bFfWatch;
++    private List<Vid> feedAll = new ArrayList<>();
++
++    private String ffChan() {
++        String c = prefs.getString("ff_chan", "");
++        return c.isEmpty() ? null : c;
++    }
++
++    private int ffOrder() {
++        return prefs.getInt("ff_order", FeedFilter.NEWEST);
++    }
++
++    private int ffWatch() {
++        return prefs.getInt("ff_watch", FeedFilter.WATCH_ALL);
++    }
++
++    private void updateFeedBar(int shown) {
++        if (bFfChan == null) return;
++        String c = ffChan();
++        String cn = c == null ? "\u0643\u0644 \u0627\u0644\u0642\u0646\u0648\u0627\u062A" : FeedFilter.UNCLASSIFIED.equals(c) ? "\u0645\u0635\u0627\u062F\u0631 \u063A\u064A\u0631 \u0645\u0635\u0646\u0641\u0629" : c;
++        bFfChan.setText(cn + " \u25BC");
++        bFfOrder.setText(ffOrder() == FeedFilter.NEWEST ? "\u0627\u0644\u0623\u062D\u062F\u062B" : "\u0627\u0644\u0623\u0642\u062F\u0645");
++        int w = ffWatch();
++        bFfWatch.setText(w == FeedFilter.WATCH_ALL ? "\u0627\u0644\u0643\u0644" : w == FeedFilter.WATCH_UNWATCHED ? "\u063A\u064A\u0631 \u0627\u0644\u0645\u0634\u0627\u0647\u062F\u0629" : "\u0627\u0644\u0645\u0634\u0627\u0647\u062F\u0629");
++    }
++
++    private void applyFeedFilter() {
++        if (mode != 1) return;
++        Set<String> watched = new HashSet<>();
++        for (Vid h : loadVids("history")) watched.add(h.url);
++        String ch = ffChan();
++        if (ch != null && !FeedFilter.channelCounts(feedAll).containsKey(ch) && !feedAll.isEmpty()) ch = null;
++        List<Vid> out = FeedFilter.apply(feedAll, ch, ffOrder(), ffWatch(), watched);
++        int idx = list.getFirstVisiblePosition();
++        View c0 = list.getChildAt(0);
++        int top = c0 == null ? 0 : c0.getTop();
++        items.clear();
++        newFlags.clear();
++        items.addAll(out);
++        for (Vid x : out) newFlags.add(x.fresh);
++        adapter.notifyDataSetChanged();
++        if (!out.isEmpty()) list.setSelectionFromTop(Math.min(idx, out.size() - 1), top);
++        updateFeedBar(out.size());
++        if (out.isEmpty() && !feedAll.isEmpty()) {
++            status.setText("\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u062D\u062A\u0648\u0649 \u0645\u0637\u0627\u0628\u0642 \u0644\u0644\u0641\u0644\u0627\u062A\u0631 \u0627\u0644\u0645\u062D\u062F\u062F\u0629.");
++        } else if (!out.isEmpty() && !feedAll.isEmpty()) {
++            status.setText(out.size() + "/" + feedAll.size());
++        }
++    }
++
++    private void pickFeedChannel() {
++        if (feedAll.isEmpty()) {
++            Toast.makeText(this, "Feed is empty", Toast.LENGTH_SHORT).show();
++            return;
++        }
++        final java.util.LinkedHashMap<String, Integer> counts = FeedFilter.channelCounts(feedAll);
++        final List<String> allLabels = new ArrayList<>();
++        final List<String> allKeys = new ArrayList<>();
++        allLabels.add("\u0643\u0644 \u0627\u0644\u0642\u0646\u0648\u0627\u062A (" + feedAll.size() + ")");
++        allKeys.add("");
++        for (java.util.Map.Entry<String, Integer> e : counts.entrySet()) {
++            String nm = FeedFilter.UNCLASSIFIED.equals(e.getKey()) ? "\u0645\u0635\u0627\u062F\u0631 \u063A\u064A\u0631 \u0645\u0635\u0646\u0641\u0629" : e.getKey();
++            allLabels.add(nm + " (" + e.getValue() + ")");
++            allKeys.add(e.getKey());
++        }
++        final List<String> shown = new ArrayList<>(allLabels);
++        final List<String> shownKeys = new ArrayList<>(allKeys);
++        final ArrayAdapter<String> ad = darkAdapter(shown);
++        LinearLayout col = new LinearLayout(this);
++        col.setOrientation(LinearLayout.VERTICAL);
++        col.setPadding(dp(12), dp(8), dp(12), 0);
++        final EditText q = new EditText(this);
++        q.setHint("\u0627\u0628\u062D\u062B \u0639\u0646 \u0642\u0646\u0627\u0629 / search");
++        q.setTextColor(DLG_TEXT);
++        q.setHintTextColor(0xFF777777);
++        q.setSingleLine(true);
++        col.addView(q);
++        final ListView lv = new ListView(this);
++        lv.setAdapter(ad);
++        col.addView(lv, new LinearLayout.LayoutParams(-1, dp(320)));
++        final AlertDialog dlg = new AlertDialog.Builder(this).setTitle("\u0627\u0644\u0642\u0646\u0627\u0629").setView(col)
++                .setNegativeButton("Cancel", null).create();
++        q.addTextChangedListener(new android.text.TextWatcher() {
++            public void beforeTextChanged(CharSequence a, int b, int c, int d) {
++            }
++
++            public void onTextChanged(CharSequence a, int b, int c, int d) {
++            }
++
++            public void afterTextChanged(android.text.Editable e) {
++                List<String> m = FeedFilter.matchNames(allLabels, e.toString());
++                shown.clear();
++                shownKeys.clear();
++                for (String l : m) {
++                    shown.add(l);
++                    shownKeys.add(allKeys.get(allLabels.indexOf(l)));
++                }
++                ad.notifyDataSetChanged();
++            }
++        });
++        lv.setOnItemClickListener((p, v, pos, id) -> {
++            prefs.edit().putString("ff_chan", shownKeys.get(pos)).apply();
++            dlg.dismiss();
++            applyFeedFilter();
++        });
++        dlg.show();
++    }
++
+     private void loadFeed() {
+         if (subs.isEmpty()) {
+             items.clear();
+@@ -983,9 +1124,11 @@
+             return;
+         }
+         status.setText("Syncing feed...");
++        feedAll = new ArrayList<>();
+         items.clear();
+         newFlags.clear();
+         adapter.notifyDataSetChanged();
++        updateFeedBar(0);
+         final List<String[]> copy = new ArrayList<>(subs);
+         final Set<String> seen = new HashSet<>(prefs.getStringSet("seen", new HashSet<String>()));
+         io.execute(() -> {
+@@ -998,6 +1141,7 @@
+                     final List<StreamInfoItem> v = channelVideos(sub[0], 4);
+                     List<Vid> vs = vids(v);
+                     for (Vid x : vs) {
++                        x.chan = sub[1];
+                         x.fresh = !seen.contains(x.url) && !seen.isEmpty();
+                         nowSeen.add(x.url);
+                     }
+@@ -1006,11 +1150,8 @@
+                     Vid.sortNewest(snap);
+                     runOnUiThread(() -> {
+                         if (mode != 1) return;
+-                        items.clear();
+-                        newFlags.clear();
+-                        items.addAll(snap);
+-                        for (Vid x : snap) newFlags.add(x.fresh);
+-                        adapter.notifyDataSetChanged();
++                        feedAll = snap;
++                        applyFeedFilter();
+                     });
+                 } catch (Throwable e) {
+                     failed++;
+@@ -1031,8 +1172,9 @@
+                 if (f == total) {
+                     status.setText("Sync failed for all " + total + " channels (network or YouTube error). Showing nothing new. Try again.");
+                 } else {
+-                    status.setText("Synced " + hm + ": " + nv + " videos from " + (total - f) + "/" + total + " channels, newest first"
++                    status.setText("Synced " + hm + ": " + nv + " videos from " + (total - f) + "/" + total + " channels"
+                             + (f > 0 ? ". Failed: " + fn : "."));
++                    if (items.isEmpty() && !feedAll.isEmpty()) status.setText("\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u062D\u062A\u0648\u0649 \u0645\u0637\u0627\u0628\u0642 \u0644\u0644\u0641\u0644\u0627\u062A\u0631 \u0627\u0644\u0645\u062D\u062F\u062F\u0629.");
+                 }
+             });
+         });
+@@ -1372,12 +1514,7 @@
+                 vo = v;
+             }
+         }
+-        AudioStream au = null;
+-        for (AudioStream a : s.getAudioStreams()) {
+-            if (a.getFormat() == MediaFormat.M4A && (au == null || a.getAverageBitrate() > au.getAverageBitrate())) {
+-                au = a;
+-            }
+-        }
++        AudioStream au = AudioPick.pick(s.getAudioStreams(), audioTrackFor(s.getUrl()));
+         if (vo != null && au != null && (muxed == null || vo.getHeight() > muxed.getHeight())) {
+             final String vu = vo.getContent();
+             final String auu = au.getContent();
+@@ -1432,11 +1569,7 @@
+ 
+     private void downloadAudio() {
+         if (current == null) return;
+-        AudioStream best = null;
+-        for (AudioStream a : current.getAudioStreams()) {
+-            if (a.getFormat() != MediaFormat.M4A) continue;
+-            if (best == null || a.getAverageBitrate() > best.getAverageBitrate()) best = a;
+-        }
++        AudioStream best = AudioPick.pick(current.getAudioStreams(), audioTrackFor(current.getUrl()));
+         if (best == null) {
+             status.setText("No m4a audio stream available.");
+             return;
+@@ -1687,6 +1820,32 @@
+         }).show();
+     }
+ 
++    private String audioTrackId = null;
++    private String audioTrackUrl = null;
++
++    private String audioTrackFor(String url) {
++        return audioTrackId != null && url != null && url.equals(audioTrackUrl) ? audioTrackId : null;
++    }
++
++    private void pickAudioTrack() {
++        if (current == null) return;
++        final java.util.LinkedHashMap<String, String> tr = AudioPick.tracks(current.getAudioStreams());
++        if (tr.size() < 2) {
++            Toast.makeText(this, "This video has one audio track" + (tr.isEmpty() ? "" : ": " + tr.values().iterator().next()), Toast.LENGTH_LONG).show();
++            return;
++        }
++        final List<String> ids = new ArrayList<>(tr.keySet());
++        String[] labels = new String[ids.size() + 1];
++        labels[0] = "Auto: original audio";
++        for (int i = 0; i < ids.size(); i++) labels[i + 1] = tr.get(ids.get(i));
++        new AlertDialog.Builder(this).setTitle("Audio track").setItems(labels, (d1, w) -> {
++            audioTrackId = w == 0 ? null : ids.get(w - 1);
++            audioTrackUrl = current.getUrl();
++            resumeMs = player != null ? player.getCurrentPosition() : 0;
++            play(current.getUrl(), current.getName());
++        }).show();
++    }
++
+     private void pickPlayCaption() {
+         if (current == null) return;
+         final List<org.schabi.newpipe.extractor.stream.SubtitlesStream> sl = current.getSubtitles();
+@@ -2445,7 +2604,7 @@
+     }
+ 
+     private void showAbout() {
+-        String t = "YusufMawj 0.16.1\n\n"
++        String t = "YusufMawj 0.17.0\n\n"
+                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
+                 + "and not NewPipe.\n\n"
+                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
+@@ -2553,4 +2712,4 @@
+             return row;
+         }
+     }
+-    }
++}
