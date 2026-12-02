@@ -18,6 +18,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+      - name: Prepare signing key
+        env:
+          KS_B64: ${{ secrets.MAWJ_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.MAWJ_KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/mawj.jks"
+            echo "MAWJ_KS_PATH=$RUNNER_TEMP/mawj.jks" >> "$GITHUB_ENV"
+            echo "MAWJ_KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
+            echo "Fixed signing key in use"
+          else
+            echo "No fixed key: debug key"
+          fi
       - name: Build debug APK
         run: |
           set -o pipefail
@@ -30,4 +43,4 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk YusufMawj-$VER.apk
           gh release delete v$VER --yes --cleanup-tag || true
           cp YusufMawj-$VER.apk YusufMawj.apk
-          gh release create v$VER YusufMawj-$VER.apk YusufMawj.apk --title "YusufMawj $VER" --notes "Debug-signed APK. Unofficial, GPL-3.0. Built by CI. Not tested on a real device by the builder unless stated in the QA report."
+          gh release create v$VER YusufMawj-$VER.apk YusufMawj.apk --title "YusufMawj $VER" --notes "APK signed with the fixed YusufMawj key (updates install over each other from 0.15.0). Unofficial, GPL-3.0. Built by CI. Not tested on a real device by the builder unless stated in the QA report."
