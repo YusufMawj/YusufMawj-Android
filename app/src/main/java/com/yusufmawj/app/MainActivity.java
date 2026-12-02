@@ -2531,7 +2531,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.14.0\n\n"
+        String t = "YusufMawj 0.16.0\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -2539,7 +2539,19 @@ public class MainActivity extends Activity {
                 + "OkHttp (Apache-2.0), jsoup (MIT), Rhino (MPL-2.0).\n\n"
                 + "Use of YouTube content may be subject to YouTube's Terms of Service; "
                 + "you are responsible for how you use this app. No DRM or paywall bypass.";
-        new AlertDialog.Builder(this).setTitle("About").setIcon(R.mipmap.ic_launcher).setMessage(t)
+        final float dn = getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding((int) (20 * dn), (int) (8 * dn), (int) (20 * dn), 0);
+        TextView body = new TextView(this);
+        body.setText(t);
+        body.setTextColor(DLG_TEXT);
+        body.setTextSize(14);
+        box.addView(body);
+        box.addView(ContactLinks.build(this, DLG_TEXT, dn));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(box);
+        new AlertDialog.Builder(this).setTitle("About").setIcon(R.mipmap.ic_launcher).setView(sv)
                 .setPositiveButton("OK", null).show();
     }
 
@@ -2627,4 +2639,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-                        }
+            }
