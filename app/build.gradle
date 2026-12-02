@@ -10,8 +10,8 @@ android {
         applicationId 'com.yusufmawj.app'
         minSdk 24
         targetSdk 34
-        versionCode 21
-        versionName '0.14.0'
+        versionCode 22
+        versionName '0.15.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
@@ -19,6 +19,24 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
         coreLibraryDesugaringEnabled true
+    }
+
+    signingConfigs {
+        mawj {
+            def ksPath = System.getenv('MAWJ_KS_PATH')
+            if (ksPath) {
+                storeFile file(ksPath)
+                storePassword System.getenv('MAWJ_KS_PASS')
+                keyAlias 'mawj'
+                keyPassword System.getenv('MAWJ_KS_PASS')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            if (System.getenv('MAWJ_KS_PATH')) signingConfig signingConfigs.mawj
+        }
     }
 
     sourceSets.main.res.srcDirs += "$buildDir/genres"
