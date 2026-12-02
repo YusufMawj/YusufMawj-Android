@@ -208,6 +208,7 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("mawj", MODE_PRIVATE);
         loadSubs();
         NewPipe.init(new AppDownloader(), Localization.fromLocale(Locale.getDefault()));
+        applyContentLocale();
         buildUi();
         if (android.os.Build.VERSION.SDK_INT < 29) {
             requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
@@ -1341,9 +1342,9 @@ public class MainActivity extends Activity {
             io.execute(() -> {
                 java.io.File tv = null, ta = null, to = null;
                 try {
-                    tv = java.io.File.createTempFile("v", ".mp4", getCacheDir());
-                    ta = java.io.File.createTempFile("a", ".m4a", getCacheDir());
-                    to = java.io.File.createTempFile("o", ".mp4", getCacheDir());
+                    tv = java.io.File.createTempFile("yvid", ".mp4", getCacheDir());
+                    ta = java.io.File.createTempFile("yaud", ".m4a", getCacheDir());
+                    to = java.io.File.createTempFile("yout", ".mp4", getCacheDir());
                     setActive(name, "video part", null);
                     fetchToFile(vu, tv, "Video part");
                     setActive(name, "audio part", null);
@@ -1400,8 +1401,8 @@ public class MainActivity extends Activity {
         io.execute(() -> {
             java.io.File ta = null, tm = null;
             try {
-                ta = java.io.File.createTempFile("a", ".m4a", getCacheDir());
-                tm = java.io.File.createTempFile("m", ".mp3", getCacheDir());
+                ta = java.io.File.createTempFile("yaud", ".m4a", getCacheDir());
+                tm = java.io.File.createTempFile("ymp3", ".mp3", getCacheDir());
                 setActive(name, "audio part", null);
                 fetchToFile(url, ta, "Audio");
                 setActive(name, "converting to mp3", null);
@@ -2047,7 +2048,14 @@ public class MainActivity extends Activity {
                     status.setText(label + ": " + out.size() + " videos");
                 });
             } catch (Throwable e) {
-                runOnUiThread(() -> status.setText(label + " failed: " + e));
+                if ("Trending".equals(id)) {
+                    runOnUiThread(() -> {
+                        loadKiosk("trending_music", "Music trends");
+                        Toast.makeText(this, "YouTube's main Trending page can't be read right now (extractor limit). Showing Music trends instead.", Toast.LENGTH_LONG).show();
+                    });
+                } else {
+                    runOnUiThread(() -> status.setText(label + " failed: " + e));
+                }
             }
         });
     }
@@ -2117,8 +2125,44 @@ public class MainActivity extends Activity {
         }).show();
     }
 
+    private static final String[][] COUNTRIES = {
+            {"SA", "Saudi Arabia"}, {"EG", "Egypt"}, {"AE", "United Arab Emirates"}, {"KW", "Kuwait"}, {"QA", "Qatar"},
+            {"BH", "Bahrain"}, {"OM", "Oman"}, {"JO", "Jordan"}, {"LB", "Lebanon"}, {"IQ", "Iraq"}, {"SY", "Syria"},
+            {"PS", "Palestine"}, {"YE", "Yemen"}, {"SD", "Sudan"}, {"LY", "Libya"}, {"TN", "Tunisia"}, {"DZ", "Algeria"},
+            {"MA", "Morocco"}, {"TR", "Turkey"}, {"US", "United States"}, {"GB", "United Kingdom"}, {"CA", "Canada"},
+            {"AU", "Australia"}, {"DE", "Germany"}, {"FR", "France"}, {"ES", "Spain"}, {"IT", "Italy"}, {"RU", "Russia"},
+            {"IN", "India"}, {"PK", "Pakistan"}, {"ID", "Indonesia"}, {"BR", "Brazil"}, {"JP", "Japan"}, {"KR", "South Korea"}};
+
+    private String contentCountry() {
+        return prefs.getString("cc", "SA");
+    }
+
+    private String contentLang() {
+        return prefs.getString("cl", "ar");
+    }
+
+    private void applyContentLocale() {
+        try {
+            NewPipe.setupLocalization(new Localization(contentLang(), contentCountry()),
+                    new org.schabi.newpipe.extractor.localization.ContentCountry(contentCountry()));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void showCountryPicker() {
+        String[] names = new String[COUNTRIES.length];
+        for (int i = 0; i < names.length; i++) names[i] = COUNTRIES[i][1] + " (" + COUNTRIES[i][0] + ")";
+        new AlertDialog.Builder(this).setTitle("Content country").setItems(names, (d, w) -> {
+            prefs.edit().putString("cc", COUNTRIES[w][0]).apply();
+            applyContentLocale();
+            Toast.makeText(this, "Content country: " + COUNTRIES[w][1] + ". Reload Trending / Live / search.", Toast.LENGTH_LONG).show();
+        }).show();
+    }
+
     private void showSettings() {
         final String[] labels = {
+                "Content country (now " + contentCountry() + "): tap to change",
+                "Content language (now " + ("ar".equals(contentLang()) ? "Arabic" : "English") + "): tap to toggle",
                 "Max video quality (now " + maxHeight() + "p): tap to change",
                 "Autoplay next in list (now " + (prefs.getBoolean("autonext", true) ? "on" : "off") + "): tap to toggle",
                 "Background play (now " + (prefs.getBoolean("bg", true) ? "on" : "off") + "): tap to toggle",
@@ -2126,19 +2170,25 @@ public class MainActivity extends Activity {
                 "Clear history"};
         new AlertDialog.Builder(this).setTitle("Settings").setItems(labels, (d, w) -> {
             if (w == 0) {
+                showCountryPicker();
+            } else if (w == 1) {
+                prefs.edit().putString("cl", "ar".equals(contentLang()) ? "en" : "ar").apply();
+                applyContentLocale();
+                Toast.makeText(this, "Content language: " + ("ar".equals(contentLang()) ? "Arabic" : "English"), Toast.LENGTH_SHORT).show();
+            } else if (w == 2) {
                 final int[] opts = {360, 480, 720, 1080};
                 String[] ol = {"360p", "480p", "720p", "1080p"};
                 new AlertDialog.Builder(this).setTitle("Max video quality").setItems(ol, (d2, w2) -> {
                     prefs.edit().putInt("maxh", opts[w2]).apply();
                     Toast.makeText(this, "Max quality " + opts[w2] + "p", Toast.LENGTH_SHORT).show();
                 }).show();
-            } else if (w == 1) {
+            } else if (w == 3) {
                 prefs.edit().putBoolean("autonext", !prefs.getBoolean("autonext", true)).apply();
                 Toast.makeText(this, "Autoplay next: " + (prefs.getBoolean("autonext", true) ? "on" : "off"), Toast.LENGTH_SHORT).show();
-            } else if (w == 2) {
+            } else if (w == 4) {
                 prefs.edit().putBoolean("bg", !prefs.getBoolean("bg", true)).apply();
                 Toast.makeText(this, "Background play: " + (prefs.getBoolean("bg", true) ? "on" : "off"), Toast.LENGTH_SHORT).show();
-            } else if (w == 3) {
+            } else if (w == 5) {
                 prefs.edit().putBoolean("pip", !prefs.getBoolean("pip", true)).apply();
                 Toast.makeText(this, "Picture-in-picture: " + (prefs.getBoolean("pip", true) ? "on" : "off"), Toast.LENGTH_SHORT).show();
             } else {
@@ -2149,7 +2199,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.10.0\n\n"
+        String t = "YusufMawj 0.10.2\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -2245,4 +2295,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-                    }
+            }
