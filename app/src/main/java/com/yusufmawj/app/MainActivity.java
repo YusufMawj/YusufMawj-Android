@@ -99,6 +99,25 @@ public class MainActivity extends Activity {
     static class Vid {
         String url, name, uploader, thumb, when;
         long dur;
+        long ts; // publish time in epoch millis, 0 = unknown
+        boolean fresh;
+
+        /** Newest first by real publish time; unknown dates go last; stable for equal times. */
+        static void sortNewest(List<Vid> l) {
+            java.util.Collections.sort(l, (a, b) -> {
+                if (a.ts == b.ts) return 0;
+                if (a.ts == 0) return 1;
+                if (b.ts == 0) return -1;
+                return a.ts > b.ts ? -1 : 1;
+            });
+        }
+
+        /** Removes later duplicates of the same url, keeping first occurrence. */
+        static List<Vid> dedupe(List<Vid> l) {
+            java.util.LinkedHashMap<String, Vid> m = new java.util.LinkedHashMap<>();
+            for (Vid v : l) if (v.url != null && !m.containsKey(v.url)) m.put(v.url, v);
+            return new ArrayList<>(m.values());
+        }
 
         static Vid of(StreamInfoItem it) {
             Vid v = new Vid();
@@ -106,6 +125,10 @@ public class MainActivity extends Activity {
             v.name = it.getName();
             v.uploader = it.getUploaderName();
             v.when = it.getTextualUploadDate();
+            try {
+                if (it.getUploadDate() != null) v.ts = it.getUploadDate().offsetDateTime().toInstant().toEpochMilli();
+            } catch (Throwable ignored) {
+            }
             v.dur = it.getDuration();
             v.thumb = it.getThumbnails().isEmpty() ? null : it.getThumbnails().get(0).getUrl();
             return v;
@@ -958,38 +981,59 @@ public class MainActivity extends Activity {
             status.setText("Feed is empty. Subscribe to channels first.");
             return;
         }
-        status.setText("Loading feed...");
+        status.setText("Syncing feed...");
         items.clear();
         newFlags.clear();
         adapter.notifyDataSetChanged();
         final List<String[]> copy = new ArrayList<>(subs);
         final Set<String> seen = new HashSet<>(prefs.getStringSet("seen", new HashSet<String>()));
         io.execute(() -> {
-            int done = 0;
+            int done = 0, failed = 0;
+            StringBuilder failedNames = new StringBuilder();
             Set<String> nowSeen = new HashSet<>(seen);
+            final List<Vid> all = new ArrayList<>();
             for (String[] sub : copy) {
                 try {
                     final List<StreamInfoItem> v = channelVideos(sub[0], 4);
-                    final List<Boolean> fl = new ArrayList<>();
-                    for (StreamInfoItem it : v) {
-                        fl.add(!seen.contains(it.getUrl()) && !seen.isEmpty());
-                        nowSeen.add(it.getUrl());
+                    List<Vid> vs = vids(v);
+                    for (Vid x : vs) {
+                        x.fresh = !seen.contains(x.url) && !seen.isEmpty();
+                        nowSeen.add(x.url);
                     }
+                    all.addAll(vs);
+                    final List<Vid> snap = Vid.dedupe(all);
+                    Vid.sortNewest(snap);
                     runOnUiThread(() -> {
                         if (mode != 1) return;
-                        items.addAll(vids(v));
-                        newFlags.addAll(fl);
+                        items.clear();
+                        newFlags.clear();
+                        items.addAll(snap);
+                        for (Vid x : snap) newFlags.add(x.fresh);
                         adapter.notifyDataSetChanged();
                     });
-                } catch (Throwable ignored) {
+                } catch (Throwable e) {
+                    failed++;
+                    if (failedNames.length() < 120) failedNames.append(failedNames.length() > 0 ? ", " : "").append(sub[1]);
                 }
                 done++;
                 final int d = done;
                 runOnUiThread(() -> {
-                    if (mode == 1) status.setText("Feed: " + d + "/" + copy.size() + " channels");
+                    if (mode == 1) status.setText("Syncing: " + d + "/" + copy.size() + " channels");
                 });
             }
-            prefs.edit().putStringSet("seen", nowSeen).apply();
+            prefs.edit().putStringSet("seen", nowSeen).putLong("lastSync", System.currentTimeMillis()).apply();
+            final int f = failed, total = copy.size(), nv = Vid.dedupe(all).size();
+            final String fn = failedNames.toString();
+            final String hm = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date());
+            runOnUiThread(() -> {
+                if (mode != 1) return;
+                if (f == total) {
+                    status.setText("Sync failed for all " + total + " channels (network or YouTube error). Showing nothing new. Try again.");
+                } else {
+                    status.setText("Synced " + hm + ": " + nv + " videos from " + (total - f) + "/" + total + " channels, newest first"
+                            + (f > 0 ? ". Failed: " + fn : "."));
+                }
+            });
         });
     }
 
@@ -2300,7 +2344,7 @@ public class MainActivity extends Activity {
         head.setPadding(dp(20), dp(48), dp(20), dp(24));
         panel.addView(head, new LinearLayout.LayoutParams(-1, -2));
         final String[] labels = {"Subscriptions", "What's New", "Bookmarked Playlists", "Downloads", "History",
-                "Gaming trends", "Trending music", "Trending", "Live", "Arabic channels / \u0627\u0644\u0642\u0646\u0648\u0627\u062a \u0627\u0644\u0639\u0631\u0628\u064a\u0629", "Settings", "About & FAQ"};
+                "Gaming trends", "Trending music", "Trending", "Live", "Arabic channels / \u0627\u0644\u0642\u0646\u0648\u0627\u062a \u0627\u0644\u0639\u0631\u0628\u064a\u0629", "Settings", "About & FAQ", "Sync feed now / \u0645\u0632\u0627\u0645\u0646\u0629 \u0627\u0644\u0622\u0646"};
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             TextView t = new TextView(this);
@@ -2322,6 +2366,7 @@ public class MainActivity extends Activity {
                     case 8: loadKiosk("live", "Live"); break;
                     case 9: showArabicChannels(); break;
                     case 10: showSettings(); break;
+                    case 12: setMode(1); break;
                     default: showAbout();
                 }
             });
@@ -2425,7 +2470,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.12.0\n\n"
+        String t = "YusufMawj 0.13.0\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -2521,4 +2566,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-}
+    }
