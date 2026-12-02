@@ -11,12 +11,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Apply the diff named in PATCH
+      - name: Apply the diff or python script named in PATCH
         run: |
           S=$(cat PATCH | tr -d '[:space:]')
-          echo "::notice title=PATCHSTEP::file=$S $(wc -l < patches/$S) lines; $(patch --version | head -1)"
-          if ! out=$(patch -l -p1 --dry-run < patches/$S 2>&1); then echo "::error title=PATCHFAIL::$(echo "$out" | tr '\n' ' ' | cut -c1-400)"; exit 1; fi
-          patch -l -p1 < patches/$S
+          echo "::notice title=PATCHSTEP::file=$S $(wc -l < patches/$S) lines"
+          case "$S" in
+            *.py)
+              if ! out=$(python3 patches/$S 2>&1); then echo "::error title=PATCHFAIL::$(echo "$out" | tr '\n' ' ' | cut -c1-400)"; exit 1; fi
+              echo "::notice title=PATCHOUT::$out"
+              ;;
+            *)
+              if ! out=$(patch -l -p1 --dry-run < patches/$S 2>&1); then echo "::error title=PATCHFAIL::$(echo "$out" | tr '\n' ' ' | cut -c1-400)"; exit 1; fi
+              patch -l -p1 < patches/$S
+              ;;
+          esac
           git config user.name "github-actions"
           git config user.email "actions@users.noreply.github.com"
           git add -A
