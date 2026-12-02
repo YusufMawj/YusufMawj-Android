@@ -1,0 +1,111 @@
+{
+ "version": 1,
+ "note": "Channel IDs verified on 2026-12-02 by a real request to youtube.com/feeds/videos.xml?channel_id=ID (title matched). Country and category are editorial labels, not verified.",
+ "channels": [
+  {
+   "id": "UCfiwzLy-8yKzIbsmZTzxDgw",
+   "name": "AlJazeera Arabic - الجزيرة",
+   "country": "QA",
+   "category": "news",
+   "idVerified": true
+  },
+  {
+   "id": "UCahpxixMCwoANAftn6IxkTg",
+   "name": "AlArabiya - العربية",
+   "country": "AE",
+   "category": "news",
+   "idVerified": true
+  },
+  {
+   "id": "UCelk6aHijZq-GJBBB9YpReA",
+   "name": "BBC News عربي",
+   "country": "OTHER",
+   "category": "news",
+   "idVerified": true
+  },
+  {
+   "id": "UCqr_xxiCUdqkDS1e4IIb0KA",
+   "name": "euronews (عربي)",
+   "country": "OTHER",
+   "category": "news",
+   "idVerified": true
+  },
+  {
+   "id": "UCH4UNKBHSNwstan99YDoCVg",
+   "name": "Alghad TV - قناة الغد",
+   "country": "EG",
+   "category": "news",
+   "idVerified": true
+  },
+  {
+   "id": "UCzj7zPrmSMZM-rIAGgmNL0g",
+   "name": "cairo24 - القاهرة 24",
+   "country": "EG",
+   "category": "news",
+   "idVerified": true
+  },
+  {
+   "id": "UCG4-9WNllnOt-_hEES0sIAg",
+   "name": "Kuwait TV",
+   "country": "KW",
+   "category": "news",
+   "idVerified": true
+  },
+  {
+   "id": "UCSNkfKl4cU-55Nm-ovsvOHQ",
+   "name": "Elzero Web School",
+   "country": "EG",
+   "category": "tech",
+   "idVerified": true
+  },
+  {
+   "id": "UCboXAcT6m0T49x0zr-cQihQ",
+   "name": "Edraak - إدراك",
+   "country": "JO",
+   "category": "education",
+   "idVerified": true
+  },
+  {
+   "id": "UCLiTe0aOHShx7hXGyqZ9UIw",
+   "name": "Nat Geo Abu Dhabi",
+   "country": "AE",
+   "category": "education",
+   "idVerified": true
+  },
+  {
+   "id": "UC-nPRGufcYB4IEjKSGRw3kA",
+   "name": "MBC",
+   "country": "SA",
+   "category": "entertainment",
+   "idVerified": true
+  },
+  {
+   "id": "UCYY9EAAa52mPOqM18r5vdvQ",
+   "name": "Rotana",
+   "country": "SA",
+   "category": "entertainment",
+   "idVerified": true
+  },
+  {
+   "id": "UCuQKih3Ac3NABADQKQdeV6A",
+   "name": "Spacetoon",
+   "country": "OTHER",
+   "category": "kids",
+   "idVerified": true
+  },
+  {
+   "id": "UCHAbNxkU837UAkZ-OPtdUUw",
+   "name": "Toyor Baby",
+   "country": "JO",
+   "category": "kids",
+   "idVerified": true
+  },
+  {
+   "id": "UCqq5n-Oe-r1EEHI3yvhVJcA",
+   "name": "AboFlah",
+   "country": "KW",
+   "category": "gaming",
+   "idVerified": true
+  }
+ ]
+}
