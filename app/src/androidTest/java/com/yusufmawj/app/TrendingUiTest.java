@@ -100,6 +100,12 @@ public class TrendingUiTest {
             if (d.hasObject(By.textContains("Retry"))) d.findObject(By.textContains("Retry")).click();
             ok = waitMatch(OK, 12000);
         }
-        assertTrue("retry recovers", ok);
+        if (!ok) {
+            d.executeShellCommand("screencap -p /data/local/tmp/shots/26_retry_fail.png");
+            String net = d.executeShellCommand("ping -c 1 -W 3 8.8.8.8").replace("\n", " ");
+            String cs = d.executeShellCommand("dumpsys connectivity").replaceAll("\\s+", " ");
+            int k = cs.indexOf("Active default network");
+            org.junit.Assert.fail("retry recovers; ping=" + net.substring(0, Math.min(90, net.length())) + " cs=" + (k >= 0 ? cs.substring(k, Math.min(cs.length(), k + 60)) : "?"));
+        }
     }
 }
