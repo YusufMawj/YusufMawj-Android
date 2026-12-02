@@ -1,0 +1,1 @@
+Cast moved to the regular build only; added an F-Droid build without Google Cast. No other changes.
