@@ -1,0 +1,36 @@
+--- a/app/src/main/java/com/yusufmawj/app/MainActivity.java
++++ b/app/src/main/java/com/yusufmawj/app/MainActivity.java
+@@ -386,7 +386,7 @@
+             applyFeedFilter();
+         });
+         Button bFfReset = new Button(this);
+-        bFfReset.setText("\u21BA");
++        bFfReset.setText("\u00D7");
+         bFfReset.setOnClickListener(v -> {
+             prefs.edit().remove("ff_chan").remove("ff_order").remove("ff_watch").apply();
+             applyFeedFilter();
+@@ -1079,6 +1079,7 @@
+         LinearLayout col = new LinearLayout(this);
+         col.setOrientation(LinearLayout.VERTICAL);
+         col.setPadding(dp(12), dp(8), dp(12), 0);
++        col.setBackgroundColor(Color.WHITE);
+         final EditText q = new EditText(this);
+         q.setHint("\u0627\u0628\u062D\u062B \u0639\u0646 \u0642\u0646\u0627\u0629 / search");
+         q.setTextColor(DLG_TEXT);
+@@ -2712,4 +2713,4 @@
+             return row;
+         }
+     }
+-            }
++}
+--- a/app/src/androidTest/java/com/yusufmawj/app/FeedFilterUiTest.java
++++ b/app/src/androidTest/java/com/yusufmawj/app/FeedFilterUiTest.java
+@@ -74,7 +74,7 @@
+         Thread.sleep(1500);
+         assertTrue("bar shows chosen channel", d.hasObject(By.textContains("BBC News Arabic \u25BC")));
+         d.executeShellCommand("screencap -p /data/local/tmp/shots/13_feed_bbc.png");
+-        d.findObject(By.text("\u21BA")).click();
++        d.findObject(By.text("\u00D7")).click();
+         Thread.sleep(1000);
+         assertTrue("reset returns to all channels", d.hasObject(By.textContains(ALL + " \u25BC")));
+     }
