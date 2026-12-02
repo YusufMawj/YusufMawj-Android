@@ -10,8 +10,8 @@ android {
         applicationId 'com.yusufmawj.app'
         minSdk 24
         targetSdk 34
-        versionCode 18
-        versionName '0.11.1'
+        versionCode 19
+        versionName '0.12.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
@@ -20,6 +20,8 @@ android {
         targetCompatibility JavaVersion.VERSION_17
         coreLibraryDesugaringEnabled true
     }
+
+    sourceSets.main.res.srcDirs += "$buildDir/genres"
 
     lint {
         abortOnError false
@@ -52,3 +54,23 @@ dependencies {
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.5.1'
     androidTestImplementation 'androidx.test.uiautomator:uiautomator:2.2.0'
 }
+
+tasks.register('genIcon') {
+    def outDir = layout.buildDirectory.dir('genres')
+    doLast {
+        def root = outDir.get().asFile
+        def dec = { String src, String dst ->
+            def f = new File(root, dst); f.parentFile.mkdirs()
+            f.bytes = Base64.decoder.decode(file(src).text.trim())
+        }
+        dec('icons/ic_launcher.b64', 'mipmap-xxxhdpi/ic_launcher.png')
+        dec('icons/ic_fg.b64', 'mipmap-xxxhdpi/ic_launcher_fg.png')
+        dec('icons/ic_launcher.b64', 'drawable-nodpi/splash_logo.png')
+        def w = { String dst, String txt -> def f = new File(root, dst); f.parentFile.mkdirs(); f.text = txt }
+        w('values/ic_colors.xml', '<?xml version="1.0" encoding="utf-8"?><resources><color name="ic_bg">#0E2D52</color></resources>')
+        w('mipmap-anydpi-v26/ic_launcher.xml', '<?xml version="1.0" encoding="utf-8"?><adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/ic_bg"/><foreground android:drawable="@mipmap/ic_launcher_fg"/></adaptive-icon>')
+        w('drawable/splash_bg.xml', '<?xml version="1.0" encoding="utf-8"?><layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item><shape android:shape="rectangle"><solid android:color="#0A1128"/></shape></item><item android:gravity="center" android:width="140dp" android:height="140dp"><bitmap android:src="@drawable/splash_logo" android:gravity="fill"/></item></layer-list>')
+        w('values/ic_theme.xml', '<?xml version="1.0" encoding="utf-8"?><resources><style name="AppTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar"><item name="android:windowBackground">@drawable/splash_bg</item></style></resources>')
+    }
+}
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'genIcon' }
