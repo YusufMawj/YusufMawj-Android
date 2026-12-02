@@ -37,7 +37,7 @@ public class TrendingUiTest {
     private boolean waitMatch(String re, long ms) throws Exception {
         long end = System.currentTimeMillis() + ms;
         while (System.currentTimeMillis() < end) {
-            if (d.hasObject(By.textMatches(re))) return true;
+            if (d.hasObject(By.text(java.util.regex.Pattern.compile(re)))) return true;
             Thread.sleep(500);
         }
         return false;
@@ -50,7 +50,7 @@ public class TrendingUiTest {
     }
 
     private void tab(String name) throws Exception {
-        d.findObject(By.textMatches("(?i)" + name)).click();
+        d.findObject(By.text(java.util.regex.Pattern.compile("(?i)" + name))).click();
     }
 
     @Test
@@ -60,7 +60,7 @@ public class TrendingUiTest {
         d.executeShellCommand("screencap -p /data/local/tmp/shots/20_live.png");
         tab("Trending");
         assertTrue("Trending has videos", waitMatch(OK, 40000));
-        assertTrue("fallback is labelled", d.hasObject(By.textContains("search-based")) || d.hasObject(By.textMatches(OK)));
+        assertTrue("fallback is labelled", d.hasObject(By.textContains("search-based")) || d.hasObject(By.text(java.util.regex.Pattern.compile(OK))));
         assertTrue("never shows 0 videos", !d.hasObject(By.textContains(": 0 videos")));
         d.executeShellCommand("screencap -p /data/local/tmp/shots/21_trending.png");
         tab("Music");
