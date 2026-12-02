@@ -386,7 +386,7 @@ public class MainActivity extends Activity {
             applyFeedFilter();
         });
         Button bFfReset = new Button(this);
-        bFfReset.setText("\u21BA");
+        bFfReset.setText("\u00D7");
         bFfReset.setOnClickListener(v -> {
             prefs.edit().remove("ff_chan").remove("ff_order").remove("ff_watch").apply();
             applyFeedFilter();
@@ -1079,6 +1079,7 @@ public class MainActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(12), dp(8), dp(12), 0);
+        col.setBackgroundColor(Color.WHITE);
         final EditText q = new EditText(this);
         q.setHint("\u0627\u0628\u062D\u062B \u0639\u0646 \u0642\u0646\u0627\u0629 / search");
         q.setTextColor(DLG_TEXT);
@@ -2712,4 +2713,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-            }
+}

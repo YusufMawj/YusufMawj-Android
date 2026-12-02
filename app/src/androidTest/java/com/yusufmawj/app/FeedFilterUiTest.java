@@ -74,7 +74,7 @@ public class FeedFilterUiTest {
         Thread.sleep(1500);
         assertTrue("bar shows chosen channel", d.hasObject(By.textContains("BBC News Arabic \u25BC")));
         d.executeShellCommand("screencap -p /data/local/tmp/shots/13_feed_bbc.png");
-        d.findObject(By.text("\u21BA")).click();
+        d.findObject(By.text("\u00D7")).click();
         Thread.sleep(1000);
         assertTrue("reset returns to all channels", d.hasObject(By.textContains(ALL + " \u25BC")));
     }
