@@ -1,54 +1,87 @@
 {
- "version": 1,
- "note": "Channel IDs verified on 2026-12-02 by a real request to youtube.com/feeds/videos.xml?channel_id=ID (title matched). Country and category are editorial labels, not verified.",
+ "version": 2,
+ "verifiedOn": "2026-12-02",
+ "note": "idVerified: the ID was resolved from the channel's own youtube.com/@handle page (or checked by title) and re-checked against youtube.com/feeds/videos.xml?channel_id=ID with a matching title. country and category are editorial labels, not verified. Official status is not claimed.",
  "channels": [
   {
-   "id": "UCfiwzLy-8yKzIbsmZTzxDgw",
-   "name": "AlJazeera Arabic - الجزيرة",
-   "country": "QA",
-   "category": "news",
+   "id": "UC2F_pgtF47_6LPLNWKJnbPg",
+   "name": "AlhayahTv",
+   "country": "EG",
+   "category": "entertainment",
+   "handle": "@AlHayahTV",
+   "lang": "ar",
    "idVerified": true
   },
   {
-   "id": "UCahpxixMCwoANAftn6IxkTg",
-   "name": "AlArabiya - العربية",
-   "country": "AE",
-   "category": "news",
-   "idVerified": true
-  },
-  {
-   "id": "UCelk6aHijZq-GJBBB9YpReA",
-   "name": "BBC News عربي",
-   "country": "OTHER",
-   "category": "news",
-   "idVerified": true
-  },
-  {
-   "id": "UCqr_xxiCUdqkDS1e4IIb0KA",
-   "name": "euronews (عربي)",
-   "country": "OTHER",
-   "category": "news",
-   "idVerified": true
-  },
-  {
-   "id": "UCH4UNKBHSNwstan99YDoCVg",
-   "name": "Alghad TV - قناة الغد",
+   "id": "UCi97xPhaYMe9HAzLCh8CC9g",
+   "name": "AlQahera News",
    "country": "EG",
    "category": "news",
+   "handle": "@alqaheranews",
+   "lang": "ar",
    "idVerified": true
   },
   {
-   "id": "UCzj7zPrmSMZM-rIAGgmNL0g",
-   "name": "cairo24 - القاهرة 24",
+   "id": "UCEUSIU4j4iOPdqi6p_p_kHQ",
+   "name": "eXtra News TV",
    "country": "EG",
    "category": "news",
+   "handle": "@extranewstv",
+   "lang": "ar",
    "idVerified": true
   },
   {
-   "id": "UCG4-9WNllnOt-_hEES0sIAg",
-   "name": "Kuwait TV",
-   "country": "KW",
+   "id": "UCB6sc84dcg6VQGB_d89sx2g",
+   "name": "CBC Egypt",
+   "country": "EG",
    "category": "news",
+   "handle": "@cbcegypt",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCbnJMCY2WSvvGdqWrOjo8oQ",
+   "name": "VideoYoum7 | قناة اليوم السابع",
+   "country": "EG",
+   "category": "news",
+   "handle": "@youm7",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCnjNNx-gJM7IAaPsqJ2x5Vw",
+   "name": "صدى البلد",
+   "country": "EG",
+   "category": "news",
+   "handle": "@sadaelbalad",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCd-yClOaT46oBytcw_JEo7g",
+   "name": "AlAhram",
+   "country": "EG",
+   "category": "news",
+   "handle": "@AlAhram",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCP4rilfFKdjXRC1guWNZ85g",
+   "name": "AlmasryAlyoum المصري اليوم",
+   "country": "EG",
+   "category": "news",
+   "handle": "@almasryalyoum",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCs7qiPKnm2wSYnzjPfkIeYg",
+   "name": "FilGoal.com",
+   "country": "EG",
+   "category": "sports",
+   "handle": "@FilGoal",
+   "lang": "ar",
    "idVerified": true
   },
   {
@@ -56,6 +89,334 @@
    "name": "Elzero Web School",
    "country": "EG",
    "category": "tech",
+   "handle": "@ElzeroWebSchool",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCA86pBGxVPZGrTeTecOtjew",
+   "name": "Al Ahly SC - النادي الأهلي",
+   "country": "EG",
+   "category": "sports",
+   "handle": "@AlAhly",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UChlPKiFGvEehnpD63UVLbLg",
+   "name": "Amr Diab",
+   "country": "EG",
+   "category": "music",
+   "handle": "@AmrDiabOfficial",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCJCj2HtcnbOyCj1rmKaxwJg",
+   "name": "Mohamed Ramadan I محمد رمضان",
+   "country": "EG",
+   "category": "music",
+   "handle": "@MohamedRamadan",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCQPalfEYxVLs8nEB4LutApQ",
+   "name": "ثمانية",
+   "country": "SA",
+   "category": "entertainment",
+   "handle": "@thmanyah",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCeWJflQjkOS-kVxGcYRW-Bw",
+   "name": "MARWAN PABLO",
+   "country": "EG",
+   "category": "music",
+   "handle": "@MarwanPablo",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UC0PClesNONq7W_h1Mvj1z2g",
+   "name": "Tamer Hosny",
+   "country": "EG",
+   "category": "music",
+   "handle": "@tamerhosny",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCPOw2O3_uZ1doro9iR4x6vw",
+   "name": "mmoshaya",
+   "country": "SA",
+   "category": "entertainment",
+   "handle": "@mmoshaya",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCV2JkEBmtfSYGAIlprAhAyQ",
+   "name": "شبكة العاب العرب | Arab Games Network",
+   "country": "SA",
+   "category": "gaming",
+   "handle": "@ArabGamesNetwork",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCxEGVXh6fi-XYo58NZrbIHQ",
+   "name": "BanderitaX",
+   "country": "SA",
+   "category": "gaming",
+   "handle": "@Banderitax",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCIWtTSvcUXsnFGT-dcaQDxA",
+   "name": "alnassr",
+   "country": "SA",
+   "category": "sports",
+   "handle": "@AlNassr",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCqiiay_8kbqghlg3MX44EXA",
+   "name": "almashhad",
+   "country": "AE",
+   "category": "news",
+   "handle": "@almashhad",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCu8IbV0yWIiK2QjYFVVD4AA",
+   "name": "تلفاز١١",
+   "country": "SA",
+   "category": "entertainment",
+   "handle": "@telfaz11",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UChhXy06ZLLwTsSa4OUwLYHg",
+   "name": "صحيفة سبق الإلكترونية",
+   "country": "SA",
+   "category": "news",
+   "handle": "@sabqorg",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCIJXOvggjKtCagMfxvcCzAA",
+   "name": "سكاي نيوز عربية",
+   "country": "AE",
+   "category": "news",
+   "handle": "@SkyNewsArabia",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCmMcOjsVehVlEOteyrhjI2Q",
+   "name": "Alafasy",
+   "country": "SA",
+   "category": "religion",
+   "handle": "@alafasy",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCnVGseMUtv2yFNC-dQ2JdSw",
+   "name": "AJ+ عربي",
+   "country": "QA",
+   "category": "news",
+   "handle": "@ajplusarabi",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UC7raIdFUzRZDaMPOpMZ_2PA",
+   "name": "aljadeedtv",
+   "country": "LB",
+   "category": "news",
+   "handle": "@aljadeedtv",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UC30ditU5JI16o5NbFsHde_Q",
+   "name": "DW عربية",
+   "country": "DE",
+   "category": "news",
+   "handle": "@dwarabic",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCSC_8gNeqj7hVDSPRzTc9_A",
+   "name": "CNNArabic",
+   "country": "US",
+   "category": "news",
+   "handle": "@cnnarabic",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UC5GvVahlgulCyo4cshSmbcg",
+   "name": "عربي TRT",
+   "country": "TR",
+   "category": "news",
+   "handle": "@TRTArabi",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UC0jiFAzTgl17k7awGbuoYew",
+   "name": "AlMamlaka TV - قناة المملكة",
+   "country": "JO",
+   "category": "news",
+   "handle": "@almamlakatv",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCnkTo_wMqGtLiA4xX7roORg",
+   "name": "MTV Lebanon",
+   "country": "LB",
+   "category": "entertainment",
+   "handle": "@mtvlebanon",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UC_0F7pdI2lfiEGF0Lpa269Q",
+   "name": "Roya TV",
+   "country": "JO",
+   "category": "news",
+   "handle": "@royatv",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCfXlL8avQjg74WbRyksr9bQ",
+   "name": "MEDI1 TV",
+   "country": "MA",
+   "category": "news",
+   "handle": "@medi1tv",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCq0IG0Rdtp1PmidKKLjrTaA",
+   "name": "EnnaharOnline",
+   "country": "DZ",
+   "category": "news",
+   "handle": "@ennaharonline",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UC6y8T-vG9SeQ-FKOCt_o8MA",
+   "name": "Mosaique FM",
+   "country": "TN",
+   "category": "news",
+   "handle": "@mosaiquefm",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCVSdMOzC-V1baALMe5HaKiQ",
+   "name": "Libya Al-Ahrar",
+   "country": "LY",
+   "category": "news",
+   "handle": "@libyaalahrartv",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCvyivffb2WwNKonKiLwVAEQ",
+   "name": "Hespress",
+   "country": "MA",
+   "category": "news",
+   "handle": "@hespress",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCZ33NIO6rgl291T88-9jreQ",
+   "name": "Abu Dhabi TV قناة أبوظبي",
+   "country": "AE",
+   "category": "entertainment",
+   "handle": "@AbuDhabiTV",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCJUCcJUeh0Cz2xyKwkw5Q1w",
+   "name": "beIN SPORTS",
+   "country": "QA",
+   "category": "sports",
+   "handle": "@beINSPORTS",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCfiwzLy-8yKzIbsmZTzxDgw",
+   "name": "AlJazeera Arabic - الجزيرة",
+   "country": "QA",
+   "category": "news",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCahpxixMCwoANAftn6IxkTg",
+   "name": "AlArabiya - العربية",
+   "country": "AE",
+   "category": "news",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCelk6aHijZq-GJBBB9YpReA",
+   "name": "BBC News عربي",
+   "country": "OTHER",
+   "category": "news",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCqr_xxiCUdqkDS1e4IIb0KA",
+   "name": "euronews (عربي)",
+   "country": "OTHER",
+   "category": "news",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCH4UNKBHSNwstan99YDoCVg",
+   "name": "Alghad TV - قناة الغد",
+   "country": "EG",
+   "category": "news",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCzj7zPrmSMZM-rIAGgmNL0g",
+   "name": "cairo24 - القاهرة 24",
+   "country": "EG",
+   "category": "news",
+   "lang": "ar",
+   "idVerified": true
+  },
+  {
+   "id": "UCG4-9WNllnOt-_hEES0sIAg",
+   "name": "Kuwait TV",
+   "country": "KW",
+   "category": "news",
+   "lang": "ar",
    "idVerified": true
   },
   {
@@ -63,6 +424,7 @@
    "name": "Edraak - إدراك",
    "country": "JO",
    "category": "education",
+   "lang": "ar",
    "idVerified": true
   },
   {
@@ -70,6 +432,7 @@
    "name": "Nat Geo Abu Dhabi",
    "country": "AE",
    "category": "education",
+   "lang": "ar",
    "idVerified": true
   },
   {
@@ -77,6 +440,7 @@
    "name": "MBC",
    "country": "SA",
    "category": "entertainment",
+   "lang": "ar",
    "idVerified": true
   },
   {
@@ -84,6 +448,7 @@
    "name": "Rotana",
    "country": "SA",
    "category": "entertainment",
+   "lang": "ar",
    "idVerified": true
   },
   {
@@ -91,6 +456,7 @@
    "name": "Spacetoon",
    "country": "OTHER",
    "category": "kids",
+   "lang": "ar",
    "idVerified": true
   },
   {
@@ -98,6 +464,7 @@
    "name": "Toyor Baby",
    "country": "JO",
    "category": "kids",
+   "lang": "ar",
    "idVerified": true
   },
   {
@@ -105,6 +472,7 @@
    "name": "AboFlah",
    "country": "KW",
    "category": "gaming",
+   "lang": "ar",
    "idVerified": true
   }
  ]
