@@ -2862,8 +2862,22 @@ public class MainActivity extends Activity {
         addContentView(scrim, new ViewGroup.LayoutParams(-1, -1));
     }
 
+    private void showRadio() {
+        new RadioScreen(this, prefs, new RadioScreen.Host() {
+            @Override
+            public String cc() {
+                return contentCountry();
+            }
+
+            @Override
+            public void pickCountry(Runnable after) {
+                showCountryPicker(after);
+            }
+        }).show();
+    }
+
     private void showMore() {
-        final String[] labels = {"Playlists", "History", "Downloads", "Trending", "Trending music", "Trending gaming", "Live", "Settings"};
+        final String[] labels = {"Playlists", "History", "Downloads", "Trending", "Trending music", "Trending gaming", "Live", "Radio", "Settings"};
         new AlertDialog.Builder(this).setItems(labels, (d, w) -> {
             switch (w) {
                 case 0: showPlaylists(); break;
@@ -2873,6 +2887,7 @@ public class MainActivity extends Activity {
                 case 4: loadKiosk("trending_music", "Trending music"); break;
                 case 5: loadKiosk("trending_gaming", "Trending gaming"); break;
                 case 6: loadKiosk("live", "Live"); break;
+                case 7: showRadio(); break;
                 default: showSettings();
             }
         }).show();
