@@ -1,0 +1,1 @@
+Fixed Trending and Music trends showing 0 videos. Clear Loading, Offline and Error states with a Retry button. Trending and Music fall back to a labelled search because YouTube removed those lists.
