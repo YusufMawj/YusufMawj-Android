@@ -10,6 +10,7 @@
     <application
         tools:replace="android:allowBackup,android:label"
         android:allowBackup="false"
+        android:allowNativeHeapPointerTagging="false"
         android:label="YusufMawj"
         android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
