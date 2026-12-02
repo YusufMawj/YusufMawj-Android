@@ -26,7 +26,7 @@ jobs:
           gradle-version: '8.7'
       - name: Unit tests, lint, release build
         continue-on-error: true
-        run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --continue --no-daemon 2>&1 | tee unit.log
+        run: gradle :app:testFullDebugUnitTest :app:lintFullDebug :app:assembleFullRelease :app:assembleFdroidRelease --continue --no-daemon 2>&1 | tee unit.log
       - name: Emulator tests
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
@@ -36,7 +36,7 @@ jobs:
           target: google_apis
           disable-animations: true
           script: |
-            gradle :app:connectedDebugAndroidTest --no-daemon --continue || true
+            gradle :app:connectedFullDebugAndroidTest --no-daemon --continue || true
             mkdir -p shots
             adb pull /data/local/tmp/shots/. shots/
       - name: Summarize
@@ -70,7 +70,7 @@ jobs:
                   loc = i.find("location")
                   lint.append("%s %s %s:%s %s" % (i.get("severity"), i.get("id"), os.path.basename(loc.get("file")) if loc is not None else "", loc.get("line") if loc is not None else "", (i.get("message") or "")[:140]))
           emit("LINT", lint)
-          rel = ["RELEASE APK %s %d bytes" % (f, os.path.getsize(f)) for f in glob.glob("app/build/outputs/apk/release/*.apk")]
+          rel = ["RELEASE APK %s %d bytes" % (f, os.path.getsize(f)) for f in glob.glob("app/build/outputs/apk/**/release/*.apk", recursive=True)]
           emit("RELEASE", rel)
           PY
       - name: Publish screenshots
