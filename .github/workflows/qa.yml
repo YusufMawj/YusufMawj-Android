@@ -75,9 +75,11 @@ jobs:
           PY
       - name: Publish screenshots
         if: always()
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -la shots || true
-          gh release view qa-shots >/dev/null 2>&1 || gh release create qa-shots --title qa-shots --notes "QA emulator screenshots" --prerelease
-          for f in shots/*.png; do cp "$f" "run${{ github.run_number }}_$(basename $f)"; gh release upload qa-shots "run${{ github.run_number }}_$(basename $f)" --clobber; done
+          out=$(ls -la shots 2>&1; gh release view qa-shots 2>&1 | head -3 || true)
+          echo "::notice title=SHOTS::$(echo "$out" | tr '\n' ' ' | cut -c1-400)"
+          gh release view qa-shots >/dev/null 2>&1 || gh release create qa-shots --title qa-shots --notes "QA emulator screenshots" --prerelease || echo "::notice title=SHOTS::create failed"
+          for f in shots/*.png; do cp "$f" "run${{ github.run_number }}_$(basename $f)"; gh release upload qa-shots "run${{ github.run_number }}_$(basename $f)" --clobber || echo "::notice title=SHOTS::upload failed $f"; done
