@@ -27,6 +27,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -2060,6 +2061,218 @@ public class MainActivity extends Activity {
         });
     }
 
+    private static final String CATALOG_URL = "https://raw.githubusercontent.com/YusufMawj/YusufMawj-Android/main/catalog/channels.json";
+
+    private String readCatalog(boolean remote) {
+        try {
+            if (remote) {
+                HttpURLConnection c = (HttpURLConnection) new URL(CATALOG_URL).openConnection();
+                c.setConnectTimeout(4000);
+                c.setReadTimeout(5000);
+                InputStream in = c.getInputStream();
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] b = new byte[4096];
+                int n;
+                while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+                in.close();
+                String t = bo.toString("UTF-8");
+                new JSONObject(t).getJSONArray("channels");
+                return t;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            InputStream in = getAssets().open("channels.json");
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[4096];
+            int n;
+            while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+            in.close();
+            return bo.toString("UTF-8");
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    private static String chUrl(String id) {
+        return "https://www.youtube.com/channel/" + id;
+    }
+
+    private void showArabicChannels() {
+        status.setText("Loading channel catalog...");
+        io.execute(() -> {
+            final String json = readCatalog(true);
+            runOnUiThread(() -> buildChannelsDialog(json));
+        });
+    }
+
+    private void buildChannelsDialog(String json) {
+        if (json == null) {
+            status.setText("Channel catalog could not be loaded.");
+            return;
+        }
+        final List<JSONObject> all = new ArrayList<>();
+        try {
+            JSONArray a = new JSONObject(json).getJSONArray("channels");
+            for (int i = 0; i < a.length(); i++) all.add(a.getJSONObject(i));
+        } catch (Throwable e) {
+            status.setText("Catalog error: " + e);
+            return;
+        }
+        status.setText("Arabic channels: " + all.size() + " (IDs checked against YouTube; country/category are labels)");
+        final String[] countries = {"All countries", "EG", "SA", "AE", "KW", "QA", "JO", "OTHER"};
+        final String[] cats = {"All categories", "news", "tech", "education", "entertainment", "kids", "gaming"};
+        final int dark = Color.parseColor("#202124");
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(12), dp(8), dp(12), 0);
+        final EditText q = new EditText(this);
+        q.setHint("Search channels");
+        q.setTextColor(dark);
+        q.setHintTextColor(Color.GRAY);
+        q.setSingleLine(true);
+        box.addView(q);
+        LinearLayout fr = new LinearLayout(this);
+        final Spinner sc = new Spinner(this);
+        final Spinner sk = new Spinner(this);
+        sc.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, countries));
+        sk.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, cats));
+        fr.addView(sc, new LinearLayout.LayoutParams(0, -2, 1f));
+        fr.addView(sk, new LinearLayout.LayoutParams(0, -2, 1f));
+        box.addView(fr);
+        final CheckBox onlyFollowed = new CheckBox(this);
+        onlyFollowed.setText("Only followed (local)");
+        onlyFollowed.setTextColor(dark);
+        box.addView(onlyFollowed);
+        final ListView lv = new ListView(this);
+        lv.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
+        box.addView(lv, new LinearLayout.LayoutParams(-1, dp(300)));
+        final List<JSONObject> shown = new ArrayList<>();
+        final Set<String> sel = new HashSet<>();
+        final ArrayAdapter<JSONObject> ad = new ArrayAdapter<JSONObject>(this, android.R.layout.simple_list_item_multiple_choice, shown) {
+            @Override
+            public View getView(int pos, View cv, ViewGroup parent) {
+                android.widget.CheckedTextView t = (android.widget.CheckedTextView) super.getView(pos, cv, parent);
+                JSONObject o = getItem(pos);
+                String id = o.optString("id");
+                t.setText(o.optString("name") + "\n" + o.optString("country") + " \u2022 " + o.optString("category")
+                        + (isSubscribed(chUrl(id)) ? "  \u2022  \u0645\u062a\u0627\u0628\u064e\u0639 \u0645\u062d\u0644\u064a\u064b\u0627 (local follow)" : ""));
+                t.setTextColor(dark);
+                t.setTextSize(14);
+                return t;
+            }
+        };
+        lv.setAdapter(ad);
+        final Runnable refilter = () -> {
+            shown.clear();
+            String qs = q.getText().toString().trim().toLowerCase(Locale.ROOT);
+            String cc = countries[sc.getSelectedItemPosition()];
+            String ck = cats[sk.getSelectedItemPosition()];
+            for (JSONObject o : all) {
+                if (!qs.isEmpty() && !o.optString("name").toLowerCase(Locale.ROOT).contains(qs)) continue;
+                if (sc.getSelectedItemPosition() > 0 && !cc.equals(o.optString("country"))) continue;
+                if (sk.getSelectedItemPosition() > 0 && !ck.equals(o.optString("category"))) continue;
+                if (onlyFollowed.isChecked() && !isSubscribed(chUrl(o.optString("id")))) continue;
+                shown.add(o);
+            }
+            ad.notifyDataSetChanged();
+            for (int i = 0; i < shown.size(); i++) lv.setItemChecked(i, sel.contains(shown.get(i).optString("id")));
+        };
+        lv.setOnItemClickListener((p, v, pos, id) -> {
+            String cid = shown.get(pos).optString("id");
+            if (lv.isItemChecked(pos)) sel.add(cid); else sel.remove(cid);
+        });
+        q.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            public void afterTextChanged(android.text.Editable e) {
+                refilter.run();
+            }
+        });
+        android.widget.AdapterView.OnItemSelectedListener fl = new android.widget.AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
+                refilter.run();
+            }
+
+            public void onNothingSelected(android.widget.AdapterView<?> p) {
+            }
+        };
+        sc.setOnItemSelectedListener(fl);
+        sk.setOnItemSelectedListener(fl);
+        onlyFollowed.setOnCheckedChangeListener((b, c) -> refilter.run());
+        refilter.run();
+        final AlertDialog dlg = new AlertDialog.Builder(this).setTitle("\u0627\u0644\u0642\u0646\u0648\u0627\u062a \u0627\u0644\u0639\u0631\u0628\u064a\u0629")
+                .setView(box)
+                .setPositiveButton("Follow selected", null)
+                .setNeutralButton("Select all / clear", null)
+                .setNegativeButton("More", null).create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            boolean allSel = !shown.isEmpty();
+            for (JSONObject o : shown) if (!sel.contains(o.optString("id"))) allSel = false;
+            for (JSONObject o : shown) {
+                if (allSel) sel.remove(o.optString("id")); else sel.add(o.optString("id"));
+            }
+            refilter.run();
+        });
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            final List<JSONObject> pick = new ArrayList<>();
+            for (JSONObject o : all) if (sel.contains(o.optString("id")) && !isSubscribed(chUrl(o.optString("id")))) pick.add(o);
+            if (pick.isEmpty()) {
+                Toast.makeText(this, "Nothing new selected", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            new AlertDialog.Builder(this).setTitle("Follow " + pick.size() + " channels locally?")
+                    .setMessage("Adds them to your Subs tab in this app only. This does NOT subscribe your YouTube account.")
+                    .setPositiveButton("Follow", (d, w) -> {
+                        for (JSONObject o : pick) subs.add(new String[]{chUrl(o.optString("id")), o.optString("name")});
+                        saveSubs();
+                        sel.clear();
+                        refilter.run();
+                        Toast.makeText(this, "Followed " + pick.size() + " (local)", Toast.LENGTH_SHORT).show();
+                    }).setNegativeButton("Cancel", null).show();
+        });
+        dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
+            final String[] more = {"Unfollow selected", "Open first selected channel", "Reload catalog"};
+            new AlertDialog.Builder(this).setItems(more, (d, w) -> {
+                if (w == 0) {
+                    final List<String> ids = new ArrayList<>();
+                    for (JSONObject o : all) if (sel.contains(o.optString("id")) && isSubscribed(chUrl(o.optString("id")))) ids.add(o.optString("id"));
+                    if (ids.isEmpty()) {
+                        Toast.makeText(this, "No followed channel selected", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    new AlertDialog.Builder(this).setTitle("Unfollow " + ids.size() + " channels?")
+                            .setPositiveButton("Unfollow", (d2, w2) -> {
+                                for (String id : ids) {
+                                    String u = chUrl(id);
+                                    for (int i = subs.size() - 1; i >= 0; i--) if (subs.get(i)[0].equals(u)) subs.remove(i);
+                                }
+                                saveSubs();
+                                sel.clear();
+                                refilter.run();
+                            }).setNegativeButton("Cancel", null).show();
+                } else if (w == 1) {
+                    for (JSONObject o : all) {
+                        if (sel.contains(o.optString("id"))) {
+                            dlg.dismiss();
+                            openChannel(chUrl(o.optString("id")), o.optString("name"));
+                            return;
+                        }
+                    }
+                    Toast.makeText(this, "Select a channel first", Toast.LENGTH_SHORT).show();
+                } else {
+                    dlg.dismiss();
+                    showArabicChannels();
+                }
+            }).show();
+        });
+    }
+
     private void showDrawer() {
         final FrameLayout scrim = new FrameLayout(this);
         scrim.setBackgroundColor(Color.parseColor("#99000000"));
@@ -2075,7 +2288,7 @@ public class MainActivity extends Activity {
         head.setPadding(dp(20), dp(48), dp(20), dp(24));
         panel.addView(head, new LinearLayout.LayoutParams(-1, -2));
         final String[] labels = {"Subscriptions", "What's New", "Bookmarked Playlists", "Downloads", "History",
-                "Gaming trends", "Trending music", "Trending", "Live", "Settings", "About & FAQ"};
+                "Gaming trends", "Trending music", "Trending", "Live", "Arabic channels / \u0627\u0644\u0642\u0646\u0648\u0627\u062a \u0627\u0644\u0639\u0631\u0628\u064a\u0629", "Settings", "About & FAQ"};
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             TextView t = new TextView(this);
@@ -2095,7 +2308,8 @@ public class MainActivity extends Activity {
                     case 6: loadKiosk("trending_music", "Trending music"); break;
                     case 7: loadKiosk("Trending", "Trending"); break;
                     case 8: loadKiosk("live", "Live"); break;
-                    case 9: showSettings(); break;
+                    case 9: showArabicChannels(); break;
+                    case 10: showSettings(); break;
                     default: showAbout();
                 }
             });
@@ -2199,7 +2413,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.10.3\n\n"
+        String t = "YusufMawj 0.11.0\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -2295,4 +2509,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-}
+                    }
