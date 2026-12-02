@@ -91,6 +91,9 @@ public class MainActivity extends Activity {
     private android.widget.ProgressBar dlProgress;
     private boolean dlCompact = false;
     private final List<Vid> items = new ArrayList<>();
+    private final List<Vid> searchAll = new ArrayList<>();
+    private LinearLayout sortBar;
+    private Button bSort;
     private String listKind = "search";
     private LinearLayout liveTabs;
     private Button retryBtn;
@@ -108,6 +111,7 @@ public class MainActivity extends Activity {
         String chan; // subscribed channel this item came from (feed only)
         String chUrl; // canonical channel url (uploader), used to open the channel profile
         boolean fresh;
+        long views = -1; // -1 = view count unavailable
 
         /** Newest first by real publish time; unknown dates go last; stable for equal times. */
         static void sortNewest(List<Vid> l) {
@@ -126,6 +130,36 @@ public class MainActivity extends Activity {
             return new ArrayList<>(m.values());
         }
 
+        /** Sort mode: 0 keep source (relevance) order, 1 newest, 2 oldest, 3 most viewed, 4 least viewed. Unknown dates/views always go last. */
+        static void sortBy(List<Vid> l, int mode) {
+            if (mode == 1) {
+                sortNewest(l);
+                return;
+            }
+            if (mode < 2 || mode > 4) return;
+            java.util.Collections.sort(l, (a, b) -> {
+                if (mode == 2) {
+                    if (a.ts == b.ts) return 0;
+                    if (a.ts == 0) return 1;
+                    if (b.ts == 0) return -1;
+                    return a.ts < b.ts ? -1 : 1;
+                }
+                if (a.views == b.views) return 0;
+                if (a.views < 0) return 1;
+                if (b.views < 0) return -1;
+                return mode == 3 ? Long.compare(b.views, a.views) : Long.compare(a.views, b.views);
+            });
+        }
+
+        /** Abbreviated view count with label, English or Arabic by content language. */
+        static String fmtViews(long v, boolean ar) {
+            java.text.DecimalFormat df = new java.text.DecimalFormat("0.#", java.text.DecimalFormatSymbols.getInstance(Locale.US));
+            if (v >= 1000000000L) return df.format(v / 1e9) + (ar ? " \u0645\u0644\u064A\u0627\u0631 \u0645\u0634\u0627\u0647\u062F\u0629" : "B views");
+            if (v >= 1000000L) return df.format(v / 1e6) + (ar ? " \u0645\u0644\u064A\u0648\u0646 \u0645\u0634\u0627\u0647\u062F\u0629" : "M views");
+            if (v >= 1000L) return df.format(v / 1e3) + (ar ? " \u0623\u0644\u0641 \u0645\u0634\u0627\u0647\u062F\u0629" : "K views");
+            return v + (ar ? " \u0645\u0634\u0627\u0647\u062F\u0629" : " views");
+        }
+
         static Vid of(StreamInfoItem it) {
             Vid v = new Vid();
             v.url = it.getUrl();
@@ -133,6 +167,10 @@ public class MainActivity extends Activity {
             v.uploader = it.getUploaderName();
             v.chUrl = it.getUploaderUrl();
             v.when = it.getTextualUploadDate();
+            try {
+                v.views = it.getViewCount();
+            } catch (Throwable ignored) {
+            }
             try {
                 if (it.getUploadDate() != null) v.ts = it.getUploadDate().offsetDateTime().toInstant().toEpochMilli();
             } catch (Throwable ignored) {
@@ -162,6 +200,7 @@ public class MainActivity extends Activity {
             o.put("thumb", thumb == null ? "" : thumb);
             o.put("when", when == null ? "" : when);
             o.put("dur", dur);
+            o.put("vw", views);
             return o;
         }
 
@@ -174,6 +213,7 @@ public class MainActivity extends Activity {
             v.thumb = o.optString("thumb").isEmpty() ? null : o.optString("thumb");
             v.when = o.optString("when").isEmpty() ? null : o.optString("when");
             v.dur = o.optLong("dur");
+            v.views = o.optLong("vw", -1);
             return v;
         }
     }
@@ -426,6 +466,16 @@ public class MainActivity extends Activity {
         root.addView(feedBar);
         chrome.add(feedBar);
 
+        sortBar = new LinearLayout(this);
+        sortBar.setOrientation(LinearLayout.HORIZONTAL);
+        sortBar.setVisibility(View.GONE);
+        bSort = new Button(this);
+        bSort.setAllCaps(false);
+        bSort.setContentDescription("sort order");
+        bSort.setOnClickListener(v -> showSortPicker());
+        sortBar.addView(bSort, new LinearLayout.LayoutParams(0, -2, 1f));
+        root.addView(sortBar);
+        chrome.add(sortBar);
         list = new ListView(this);
         list.setDividerHeight(0);
         adapter = new ResultAdapter();
@@ -672,11 +722,11 @@ public class MainActivity extends Activity {
                     if (it instanceof StreamInfoItem) out.add((StreamInfoItem) it);
                 }
                 runOnUiThread(() -> {
-                    items.clear();
-                    items.addAll(vids(out));
+                    searchAll.clear();
+                    searchAll.addAll(Vid.dedupe(vids(out)));
                     listKind = "search";
-                    adapter.notifyDataSetChanged();
-                    status.setText(out.size() + " results");
+                    applySort();
+                    status.setText(searchAll.size() + " results");
                 });
             } catch (Throwable e) {
                 runOnUiThread(() -> status.setText("Search failed: " + e));
@@ -898,6 +948,7 @@ public class MainActivity extends Activity {
 
     private void setModeQuiet(int m) {
         mode = m;
+        refreshSortBar();
         kioskReq++;
         if (liveTabs != null) liveTabs.setVisibility(View.GONE);
         if (retryBtn != null) retryBtn.setVisibility(View.GONE);
@@ -2566,6 +2617,7 @@ public class MainActivity extends Activity {
                     items.addAll(vids(fin));
                     listKind = "kiosk";
                     adapter.notifyDataSetChanged();
+                    refreshSortBar();
                     if (fin.isEmpty()) {
                         status.setText(label + ": YouTube returned no videos for " + ccName(contentCountry()) + " (not a connection error). Press Retry or choose another country.");
                         retryBtn.setVisibility(View.VISIBLE);
@@ -3062,6 +3114,48 @@ public class MainActivity extends Activity {
                 .setPositiveButton("OK", null).show();
     }
 
+    private static final String[] SORT_LABELS = {"Most relevant / \u0627\u0644\u0623\u0643\u062B\u0631 \u0635\u0644\u0629", "Newest first / \u0627\u0644\u0623\u062D\u062F\u062B \u0623\u0648\u0644\u0627\u064B", "Oldest first / \u0627\u0644\u0623\u0642\u062F\u0645 \u0623\u0648\u0644\u0627\u064B", "Most viewed / \u0627\u0644\u0623\u0643\u062B\u0631 \u0645\u0634\u0627\u0647\u062F\u0629", "Least viewed / \u0627\u0644\u0623\u0642\u0644 \u0645\u0634\u0627\u0647\u062F\u0629"};
+
+    private int sortMode() {
+        return prefs.getInt("sort_mode", 1);
+    }
+
+    private void applySort() {
+        List<Vid> srt = new ArrayList<>(searchAll);
+        Vid.sortBy(srt, sortMode());
+        items.clear();
+        items.addAll(srt);
+        adapter.notifyDataSetChanged();
+        refreshSortBar();
+    }
+
+    private void refreshSortBar() {
+        if (bSort == null || sortBar == null) return;
+        boolean show = mode == 0 && "search".equals(listKind) && !searchAll.isEmpty();
+        sortBar.setVisibility(show ? View.VISIBLE : View.GONE);
+        bSort.setText("Sort / \u062A\u0631\u062A\u064A\u0628: " + SORT_LABELS[sortMode()] + " \u25BE");
+    }
+
+    private void showSortPicker() {
+        new AlertDialog.Builder(this).setTitle("Sort results / \u062A\u0631\u062A\u064A\u0628 \u0627\u0644\u0646\u062A\u0627\u0626\u062C")
+                .setItems(SORT_LABELS, (d, w) -> {
+                    prefs.edit().putInt("sort_mode", w).apply();
+                    applySort();
+                }).show();
+    }
+
+    /** Meta line: "125K views  \u2022  3 days ago"; views hidden when unavailable. */
+    private String metaFor(Vid it, boolean noUploader) {
+        StringBuilder sb = new StringBuilder();
+        if (it.views >= 0) sb.append(Vid.fmtViews(it.views, "ar".equals(contentLang())));
+        if (it.when != null && !it.when.isEmpty()) {
+            if (sb.length() > 0) sb.append("  \u2022  ");
+            sb.append(it.when);
+        }
+        if (sb.length() == 0) return "";
+        return noUploader ? sb.toString() : "  \u2022  " + sb;
+    }
+
     private class ResultAdapter extends ArrayAdapter<Vid> {
         private boolean plain;
 
@@ -3141,7 +3235,7 @@ public class MainActivity extends Activity {
             final String chu = it.chUrl;
             up.setText(upName);
             up.setVisibility(upName.isEmpty() ? View.GONE : View.VISIBLE);
-            sub.setText(it.when == null ? "" : (upName.isEmpty() ? "" : "  \u2022  ") + it.when);
+            sub.setText(metaFor(it, upName.isEmpty()));
             boolean link = !plain && chu != null && !chu.isEmpty();
             up.setTextColor(link ? Color.parseColor("#8AB4F8") : Color.LTGRAY);
             up.setPaintFlags(link ? (up.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG) : (up.getPaintFlags() & ~android.graphics.Paint.UNDERLINE_TEXT_FLAG));
