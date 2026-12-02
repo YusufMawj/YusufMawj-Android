@@ -95,7 +95,7 @@ public class ChannelProfileUiTest {
         assertTrue("no duplicate in storage", occurrences(p.getString("subs", ""), ID) == 1);
         d.setOrientationLeft();
         Thread.sleep(2000);
-        assertTrue("profile survives rotation", d.hasObject(By.text("Unsubscribe")) || d.hasObject(By.textContains("Local follow")));
+        assertTrue("profile survives rotation", d.hasObject(By.textContains("Channel /")) || d.hasObject(By.text("Unsubscribe")));
         d.executeShellCommand("screencap -p /data/local/tmp/shots/32_profile_land.png");
         d.setOrientationNatural();
         Thread.sleep(1500);
