@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Environment;
+import android.content.Intent;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.HashSet;
@@ -2438,7 +2439,9 @@ public class MainActivity extends Activity {
                 "Autoplay next in list (now " + (prefs.getBoolean("autonext", true) ? "on" : "off") + "): tap to toggle",
                 "Background play (now " + (prefs.getBoolean("bg", true) ? "on" : "off") + "): tap to toggle",
                 "Picture-in-picture on Home (now " + (prefs.getBoolean("pip", true) ? "on" : "off") + "): tap to toggle",
-                "Clear history"};
+                "Clear history",
+                "Export follows, history, bookmarks & settings (file)",
+                "Import from a backup file"};
         new AlertDialog.Builder(this).setTitle("Settings").setItems(labels, (d, w) -> {
             if (w == 0) {
                 showCountryPicker();
@@ -2462,15 +2465,73 @@ public class MainActivity extends Activity {
             } else if (w == 5) {
                 prefs.edit().putBoolean("pip", !prefs.getBoolean("pip", true)).apply();
                 Toast.makeText(this, "Picture-in-picture: " + (prefs.getBoolean("pip", true) ? "on" : "off"), Toast.LENGTH_SHORT).show();
-            } else {
+            } else if (w == 6) {
                 prefs.edit().putString("history", "[]").apply();
                 Toast.makeText(this, "History cleared", Toast.LENGTH_SHORT).show();
+            } else if (w == 7) {
+                Intent ei = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/json").putExtra(Intent.EXTRA_TITLE, "YusufMawj-backup.json");
+                try {
+                    startActivityForResult(ei, REQ_EXPORT);
+                } catch (Exception e) {
+                    Toast.makeText(this, "No file picker available: " + e, Toast.LENGTH_LONG).show();
+                }
+            } else {
+                Intent ii = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try {
+                    startActivityForResult(ii, REQ_IMPORT);
+                } catch (Exception e) {
+                    Toast.makeText(this, "No file picker available: " + e, Toast.LENGTH_LONG).show();
+                }
             }
         }).show();
     }
 
+    private static final int REQ_EXPORT = 7001, REQ_IMPORT = 7002;
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri u = data.getData();
+        if (req == REQ_EXPORT) {
+            try {
+                String text = BackupData.toJson(prefs.getAll()).toString(2);
+                try (java.io.OutputStream o = getContentResolver().openOutputStream(u, "wt")) {
+                    o.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                Toast.makeText(this, "Backup saved (" + text.length() + " characters)", Toast.LENGTH_LONG).show();
+            } catch (Throwable e) {
+                Toast.makeText(this, "Export failed: " + e, Toast.LENGTH_LONG).show();
+            }
+        } else if (req == REQ_IMPORT) {
+            try {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                try (java.io.InputStream in = getContentResolver().openInputStream(u)) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0 && bo.size() < 5_000_000) bo.write(buf, 0, n);
+                }
+                java.util.Map<String, Object> out = BackupData.importMerge(
+                        new JSONObject(new String(bo.toByteArray(), java.nio.charset.StandardCharsets.UTF_8)), prefs.getAll());
+                android.content.SharedPreferences.Editor ed = prefs.edit();
+                for (java.util.Map.Entry<String, Object> e : out.entrySet()) {
+                    Object v = e.getValue();
+                    if (v instanceof String) ed.putString(e.getKey(), (String) v);
+                    else if (v instanceof Boolean) ed.putBoolean(e.getKey(), (Boolean) v);
+                    else if (v instanceof Integer) ed.putInt(e.getKey(), (Integer) v);
+                }
+                ed.apply();
+                loadSubs();
+                Toast.makeText(this, "Imported " + out.size() + " items. Follows now: " + subs.size(), Toast.LENGTH_LONG).show();
+            } catch (Throwable e) {
+                Toast.makeText(this, "Import failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
     private void showAbout() {
-        String t = "YusufMawj 0.13.0\n\n"
+        String t = "YusufMawj 0.14.0\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -2566,4 +2627,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-    }
+                        }
