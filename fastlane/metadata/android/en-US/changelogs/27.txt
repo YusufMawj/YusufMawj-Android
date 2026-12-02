@@ -1,0 +1,1 @@
+Channel profile: tap a channel name in Search, Feed, Subscriptions or the player to open its page with banner, avatar, subscribers, description and newest videos, with Subscribe / Unsubscribe.
