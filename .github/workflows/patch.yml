@@ -1,0 +1,23 @@
+name: Apply patch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['PATCH']
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the diff named in PATCH
+        run: |
+          S=$(cat PATCH | tr -d '[:space:]')
+          patch -l -p1 --dry-run < patches/$S
+          patch -l -p1 < patches/$S
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "Apply patches/$S"
+          git push
