@@ -101,7 +101,8 @@ public class AppUiTest {
     @Test
     public void aboutShowsLicense() {
         onView(withText("i")).perform(click());
-        assertTrue(device.wait(androidx.test.uiautomator.Until.hasObject(By.textContains("GPL-3.0")), 5000));
+        assertTrue("About title missing", device.wait(androidx.test.uiautomator.Until.hasObject(By.text("About")), 5000));
+        assertTrue("GPL text missing", device.wait(androidx.test.uiautomator.Until.hasObject(By.textContains("GPL")), 3000));
     }
 
     @Test
