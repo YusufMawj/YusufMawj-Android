@@ -2201,11 +2201,6 @@ public class MainActivity extends Activity {
         items.clear();
         adapter.notifyDataSetChanged();
         status.setText("Loading " + label + "...");
-        if (!online()) {
-            status.setText("Offline: no internet connection. Check the connection and press Retry.");
-            retryBtn.setVisibility(View.VISIBLE);
-            return;
-        }
         io.execute(() -> {
             try {
                 List<StreamInfoItem> out = new ArrayList<>();
