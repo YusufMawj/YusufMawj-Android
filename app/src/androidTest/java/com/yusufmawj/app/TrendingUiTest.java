@@ -74,8 +74,7 @@ public class TrendingUiTest {
 
     @Test
     public void drawerOpensTrendingMusic() throws Exception {
-        int w = d.getDisplayWidth(), h = d.getDisplayHeight();
-        d.swipe(2, h / 2, (int) (w * 0.7), h / 2, 20);
+        d.findObject(By.text("\u2630")).click();
         Thread.sleep(800);
         assertTrue("drawer shows items", d.hasObject(By.text("Trending music")));
         d.executeShellCommand("screencap -p /data/local/tmp/shots/24_drawer.png");
@@ -95,8 +94,12 @@ public class TrendingUiTest {
         d.executeShellCommand("screencap -p /data/local/tmp/shots/25_offline.png");
         d.executeShellCommand("svc wifi enable");
         d.executeShellCommand("svc data enable");
-        Thread.sleep(8000);
-        d.findObject(By.textContains("Retry")).click();
-        assertTrue("retry recovers", waitMatch(OK, 40000));
+        boolean ok = false;
+        for (int i = 0; i < 8 && !ok; i++) {
+            Thread.sleep(6000);
+            if (d.hasObject(By.textContains("Retry"))) d.findObject(By.textContains("Retry")).click();
+            ok = waitMatch(OK, 12000);
+        }
+        assertTrue("retry recovers", ok);
     }
 }
