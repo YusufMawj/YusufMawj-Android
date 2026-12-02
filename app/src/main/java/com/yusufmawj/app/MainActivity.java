@@ -2120,8 +2120,20 @@ public class MainActivity extends Activity {
             return;
         }
         status.setText("Arabic channels: " + all.size() + " (IDs checked against YouTube; country/category are labels)");
-        final String[] countries = {"All countries", "EG", "SA", "AE", "KW", "QA", "JO", "OTHER"};
-        final String[] cats = {"All categories", "news", "tech", "education", "entertainment", "kids", "gaming"};
+        final java.util.TreeSet<String> cs = new java.util.TreeSet<>();
+        final java.util.TreeSet<String> ks = new java.util.TreeSet<>();
+        for (JSONObject o : all) {
+            cs.add(o.optString("country"));
+            ks.add(o.optString("category"));
+        }
+        final List<String> cl = new ArrayList<>();
+        cl.add("All countries");
+        cl.addAll(cs);
+        final List<String> kl = new ArrayList<>();
+        kl.add("All categories");
+        kl.addAll(ks);
+        final String[] countries = cl.toArray(new String[0]);
+        final String[] cats = kl.toArray(new String[0]);
         final int dark = Color.parseColor("#202124");
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -2413,7 +2425,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String t = "YusufMawj 0.11.0\n\n"
+        String t = "YusufMawj 0.11.1\n\n"
                 + "An unofficial YouTube client. Not affiliated with YouTube or Google, "
                 + "and not NewPipe.\n\n"
                 + "Licensed under GPL-3.0-or-later. Source code: github.com/YusufMawj/YusufMawj-Android\n\n"
@@ -2509,4 +2521,4 @@ public class MainActivity extends Activity {
             return row;
         }
     }
-                    }
+            }
