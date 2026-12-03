@@ -572,20 +572,8 @@ public class MainActivity extends Activity {
         dlProgress.setVisibility(View.GONE);
         dlBar.addView(dlProgress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
         root.addView(dlBar);
-        swipeHost = new SwipeBackLayout(this, list, new SwipeBackLayout.Host() {
-            @Override
-            public boolean canSwipe() {
-                swipeHost.configure(prefs.getInt("sb_dist_pct", 30) / 100f, prefs.getInt("sb_vel_dp", 800));
-                return mode != 0 && playerBox != null && !fullscreen;
-            }
-
-            @Override
-            public void onSwipeBack() {
-                setMode(0);
-            }
-        });
-        root.addView(swipeHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        chrome.add(swipeHost);
+        root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        chrome.add(list);
 
         playerBox = new FrameLayout(this);
         playerBox.setVisibility(View.GONE);
@@ -827,7 +815,29 @@ public class MainActivity extends Activity {
         feedPanel.addView(feedListView, new LinearLayout.LayoutParams(-1, -1));
         root.addView(feedPanel, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        setContentView(root);
+        swipeHost = new SwipeBackLayout(this, root, new SwipeBackLayout.Host() {
+            @Override
+            public boolean canSwipe(android.view.MotionEvent ev) {
+                swipeHost.configure(prefs.getInt("sb_dist_pct", 30) / 100f, prefs.getInt("sb_vel_dp", 800));
+                if (fullscreen || playerBox == null) return false;
+                if (playerBox.getVisibility() == View.VISIBLE) {
+                    // never start on the video area: seeking, controls and swipe-between-videos stay as they were
+                    int[] loc = new int[2];
+                    playerBox.getLocationOnScreen(loc);
+                    float x = ev.getRawX(), y = ev.getRawY();
+                    boolean onVideo = x >= loc[0] && x <= loc[0] + playerBox.getWidth() && y >= loc[1] && y <= loc[1] + playerBox.getHeight();
+                    return !onVideo;
+                }
+                return mode != 0;
+            }
+
+            @Override
+            public void onSwipeBack() {
+                if (playerBox.getVisibility() == View.VISIBLE) closePlayerScreen();
+                else setMode(0);
+            }
+        });
+        setContentView(swipeHost);
     }
 
     private LinearLayout rootView, feedPanel;
@@ -1317,16 +1327,21 @@ public class MainActivity extends Activity {
             return;
         }
         if (playerBox.getVisibility() == View.VISIBLE) {
-            releasePlayer();
-            playerBox.setVisibility(View.GONE);
-            playerActions.setVisibility(View.GONE);
-            applyPlayerLayout();
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            closePlayerScreen();
         } else if (mode != 0) {
             setMode(0);
         } else {
             super.onBackPressed();
         }
+    }
+
+    /** Same as the Back button on the player screen: stops the video and shows the screen underneath. */
+    private void closePlayerScreen() {
+        releasePlayer();
+        playerBox.setVisibility(View.GONE);
+        playerActions.setVisibility(View.GONE);
+        applyPlayerLayout();
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     @Override

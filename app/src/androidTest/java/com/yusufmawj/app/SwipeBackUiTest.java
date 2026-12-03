@@ -92,7 +92,7 @@ public class SwipeBackUiTest {
             try {
                 SwipeBackLayout h = (SwipeBackLayout) get(a, "swipeHost");
                 r[1] = mode(a);
-                r[2] = ((View) get(a, "list")).getTranslationX();
+                r[2] = ((SwipeBackLayout) get(a, "swipeHost")).getChildAt(1).getTranslationX();
                 float w = h.getWidth(), y = h.getHeight() / 2f;
                 // 2 long slow swipe (60% of width, slow): Home
                 swipe(h, w * 0.25f, y, w * 0.85f, y, 20, 2000);
@@ -104,7 +104,7 @@ public class SwipeBackUiTest {
         sc.onActivity(a -> {
             try {
                 r[3] = mode(a);
-                r[4] = ((View) get(a, "list")).getTranslationX();
+                r[4] = ((SwipeBackLayout) get(a, "swipeHost")).getChildAt(1).getTranslationX();
                 r[5] = ((SwipeBackLayout) get(a, "swipeHost")).navigations;
             } catch (Throwable e) {
                 throw new RuntimeException(e);

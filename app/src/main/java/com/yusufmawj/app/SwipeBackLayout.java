@@ -23,7 +23,7 @@ import android.widget.TextView;
  */
 final class SwipeBackLayout extends FrameLayout {
     interface Host {
-        boolean canSwipe();
+        boolean canSwipe(MotionEvent downEvent);
 
         void onSwipeBack();
     }
@@ -92,7 +92,7 @@ final class SwipeBackLayout extends FrameLayout {
             if (state != ANIM) {
                 downX = ev.getX();
                 downY = ev.getY();
-                state = host.canSwipe() ? UNDECIDED : IGNORE;
+                state = host.canSwipe(ev) ? UNDECIDED : IGNORE;
                 vt = VelocityTracker.obtain();
                 vt.addMovement(ev);
             }
