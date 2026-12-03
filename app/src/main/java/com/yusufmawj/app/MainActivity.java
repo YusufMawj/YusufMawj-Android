@@ -100,8 +100,14 @@ public class MainActivity extends Activity {
     private String lastKioskId, lastKioskLabel;
     private Button ccBtn;
     private int kioskReq = 0;
-    private List<Vid> queue = new ArrayList<>();
-    private int queuePos = -1;
+    /** Source-aware playback context (queue, source type, source channel, autoplay). */
+    private final PlaybackContext ctx = new PlaybackContext();
+    private org.schabi.newpipe.extractor.linkhandler.ListLinkHandler ctxTab;
+    private org.schabi.newpipe.extractor.Page ctxNext;
+    private boolean ctxLoading;
+    private int skipBudget;
+    private boolean panelIsCtx;
+    private ProfileScreen hiddenProfile;
     private final List<String[]> dls = new ArrayList<>();
 
     static class Vid {
@@ -485,8 +491,9 @@ public class MainActivity extends Activity {
             } else if (mode == 4) {
                 openDownload(pos);
             } else if (pos < items.size()) {
-                queue = new ArrayList<>(items);
-                queuePos = pos;
+                dropHiddenProfile();
+                ctx.startGlobal(items, pos);
+                skipBudget = 0;
                 play(items.get(pos).url, items.get(pos).name);
             }
         });
@@ -793,8 +800,13 @@ public class MainActivity extends Activity {
         feedListView.setAdapter(panelAdapter);
         feedListView.setOnItemClickListener((p, v, pos, id) -> {
             if (pos >= panelData.size()) return;
-            queue = new ArrayList<>(panelData);
-            queuePos = pos;
+            skipBudget = 0;
+            if (panelIsCtx && ctx.sourceType() != PlaybackContext.Source.GLOBAL_FEED) {
+                ctx.moveTo(pos);
+            } else {
+                dropHiddenProfile();
+                ctx.startGlobal(panelData, pos);
+            }
             if (lmode() != 2) panelOpen = false;
             play(panelData.get(pos).url, panelData.get(pos).name);
             applyPlayerLayout();
@@ -847,23 +859,110 @@ public class MainActivity extends Activity {
 
     private void refreshPanelData() {
         panelData.clear();
-        List<Vid> src = !feedAll.isEmpty() ? feedAll : (queue != null && !queue.isEmpty() ? queue : loadVids("history"));
+        List<Vid> src = !feedAll.isEmpty() ? feedAll : (ctx.size() > 0 ? ctx.queue() : loadVids("history"));
+        panelIsCtx = feedAll.isEmpty() && ctx.size() > 0;
         for (int i = 0; i < src.size() && i < 150; i++) panelData.add(src.get(i));
         panelAdapter.notifyDataSetChanged();
     }
 
     private void swipeVideo(int d) {
-        if (queue == null || queue.isEmpty()) {
+        if (ctx.size() == 0) {
             Toast.makeText(this, "No other video in the queue. Start a video from a list or the Feed panel.", Toast.LENGTH_SHORT).show();
             return;
         }
-        int n = queuePos + d;
-        if (n < 0 || n >= queue.size()) {
-            Toast.makeText(this, d > 0 ? "Last video in the queue" : "First video in the queue", Toast.LENGTH_SHORT).show();
+        Vid n = ctx.step(d);
+        if (n == null) {
+            if (d > 0 && ctx.sourceType() == PlaybackContext.Source.CHANNEL && ctx.hasMore()) {
+                loadMoreChannel(() -> {
+                    Vid m = ctx.step(1);
+                    if (m != null) {
+                        skipBudget = 0;
+                        play(m.url, m.name);
+                    } else {
+                        endOfQueue();
+                    }
+                });
+                return;
+            }
+            Toast.makeText(this, d > 0 ? (ctx.sourceType() == PlaybackContext.Source.CHANNEL ? "End of this channel's videos" : "Last video in the queue") : "First video in the queue", Toast.LENGTH_SHORT).show();
             return;
         }
-        queuePos = n;
-        play(queue.get(n).url, queue.get(n).name);
+        skipBudget = 0;
+        play(n.url, n.name);
+    }
+
+    /** Called when a video ends. Channel context stays in the channel; feed context follows the feed order. */
+    private void autoAdvance() {
+        ctx.setAutoplayEnabled(prefs.getBoolean("autonext", true));
+        if (!ctx.autoplayEnabled()) return;
+        Vid n = ctx.nextForAutoplay();
+        if (n != null) {
+            skipBudget = 3;
+            play(n.url, n.name);
+            return;
+        }
+        if (ctx.sourceType() == PlaybackContext.Source.CHANNEL && ctx.hasMore()) {
+            loadMoreChannel(() -> {
+                Vid m = ctx.nextForAutoplay();
+                if (m != null) {
+                    skipBudget = 3;
+                    play(m.url, m.name);
+                } else {
+                    endOfQueue();
+                }
+            });
+            return;
+        }
+        endOfQueue();
+    }
+
+    private void endOfQueue() {
+        if (ctx.sourceType() == PlaybackContext.Source.CHANNEL) {
+            Toast.makeText(this, "End of this channel's videos", Toast.LENGTH_SHORT).show();
+        } else if (ctx.size() > 1) {
+            Toast.makeText(this, "End of the queue", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** Loads the next page of the source channel into the queue (once at a time, only for the current context). */
+    private void loadMoreChannel(final Runnable done) {
+        if (ctxLoading || ctxTab == null || ctxNext == null || ctx.sourceType() != PlaybackContext.Source.CHANNEL) return;
+        ctxLoading = true;
+        final int gen = ctx.generation();
+        final org.schabi.newpipe.extractor.linkhandler.ListLinkHandler tab = ctxTab;
+        final org.schabi.newpipe.extractor.Page np = ctxNext;
+        status.setText("Loading more channel videos...");
+        io.execute(() -> {
+            final List<Vid> add = new ArrayList<>();
+            org.schabi.newpipe.extractor.Page nn = null;
+            boolean ok = true;
+            try {
+                org.schabi.newpipe.extractor.ListExtractor.InfoItemsPage<InfoItem> pg =
+                        ChannelTabInfo.getMoreItems(ServiceList.YouTube, tab, np);
+                for (InfoItem it : pg.getItems()) {
+                    if (it instanceof StreamInfoItem) add.add(Vid.of((StreamInfoItem) it));
+                }
+                nn = pg.getNextPage();
+            } catch (Throwable e) {
+                android.util.Log.w("Mawj", "channel queue page failed: " + e);
+                ok = false;
+            }
+            final org.schabi.newpipe.extractor.Page fnn = nn;
+            final boolean fok = ok;
+            runOnUiThread(() -> {
+                ctxLoading = false;
+                if (gen != ctx.generation()) return;
+                ctxNext = fok ? fnn : null;
+                ctx.appendPage(add, ctxNext != null);
+                done.run();
+            });
+        });
+    }
+
+    private void dropHiddenProfile() {
+        ProfileScreen h = hiddenProfile;
+        hiddenProfile = null;
+        if (h != null) h.dlg.dismiss();
     }
 
     private void hookVideoSize() {
@@ -969,6 +1068,9 @@ public class MainActivity extends Activity {
             return;
         }
         if (q.contains("youtu.be/") || q.contains("youtube.com/")) {
+            dropHiddenProfile();
+            ctx.startStandalone(q);
+            skipBudget = 0;
             play(q, q);
             return;
         }
@@ -1005,6 +1107,16 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> startPlayer(s));
             } catch (Throwable e) {
                 runOnUiThread(() -> {
+                    if (skipBudget > 0 && ctx.size() > 0) {
+                        skipBudget--;
+                        ctx.markFailed(url);
+                        Vid nx = ctx.nextForAutoplay();
+                        if (nx != null) {
+                            Toast.makeText(this, "Skipped an unavailable video", Toast.LENGTH_SHORT).show();
+                            play(nx.url, nx.name);
+                            return;
+                        }
+                    }
                     status.setText("Could not load: " + e);
                     Toast.makeText(this, "Could not load: " + e, Toast.LENGTH_LONG).show();
                 });
@@ -1136,13 +1248,10 @@ public class MainActivity extends Activity {
             public void onPlaybackStateChanged(int st) {
                 if (st == Player.STATE_BUFFERING) status.setText("Buffering...");
                 else if (st == Player.STATE_READY) status.setText("Playing: " + playerTitle.getText());
-                else if (st == Player.STATE_ENDED && prefs.getBoolean("autonext", true)
-                        && queuePos >= 0 && queuePos + 1 < queue.size()) {
-                    queuePos++;
-                    play(queue.get(queuePos).url, queue.get(queuePos).name);
-                }
+                else if (st == Player.STATE_ENDED) autoAdvance();
             }
         };
+        skipBudget = 0;
         player.addListener(listener);
         playerView.setPlayer(player);
         PlayerHolder.title = s.getName();
@@ -1447,6 +1556,14 @@ public class MainActivity extends Activity {
             return;
         }
         if (profileDlg != null && profileDlg.isShowing()) return;
+        if (hiddenProfile != null) {
+            String cid = PlaybackContext.channelIdOf(url);
+            if (url.equals(hiddenProfile.url) || (cid != null && cid.equals(ctx.sourceChannelId()))) {
+                hiddenProfile.dlg.show();
+                return;
+            }
+            dropHiddenProfile();
+        }
         new ProfileScreen(url, nameHint == null ? "" : nameHint);
     }
 
@@ -1556,10 +1673,14 @@ public class MainActivity extends Activity {
             lv.setOnItemClickListener((p, v, pos, id) -> {
                 int i = pos - lv.getHeaderViewsCount();
                 if (i < 0 || i >= vl.size()) return;
-                queue = new ArrayList<>(vl);
-                queuePos = i;
                 Vid pick = vl.get(i);
-                dlg.dismiss();
+                ctx.startChannel(ci != null && ci.getId() != null ? ci.getId() : PlaybackContext.channelIdOf(url), vl, i, next != null);
+                ctxTab = tab;
+                ctxNext = next;
+                skipBudget = 0;
+                if (hiddenProfile != null && hiddenProfile != ProfileScreen.this) dropHiddenProfile();
+                hiddenProfile = ProfileScreen.this;
+                dlg.hide();
                 play(pick.url, pick.name);
             });
             lv.setOnScrollListener(new android.widget.AbsListView.OnScrollListener() {
@@ -1576,6 +1697,7 @@ public class MainActivity extends Activity {
             dlg.setContentView(rt);
             dlg.setOnDismissListener(d -> {
                 if (profileDlg == dlg) profileDlg = null;
+                if (hiddenProfile != null && hiddenProfile.dlg == dlg) hiddenProfile = null;
             });
             profileDlg = dlg;
             dlg.show();
@@ -2826,15 +2948,20 @@ public class MainActivity extends Activity {
     }
 
     private void showQueue() {
-        if (queue == null || queue.isEmpty()) {
+        if (ctx.size() == 0) {
             Toast.makeText(this, "Queue is empty. Start a video from a list to build a queue.", Toast.LENGTH_LONG).show();
             return;
         }
-        String[] labels = new String[queue.size()];
-        for (int i = 0; i < labels.length; i++) labels[i] = (i == queuePos ? "\u25B6 " : "") + queue.get(i).name;
-        new AlertDialog.Builder(this).setTitle("Queue (" + queue.size() + ")").setItems(labels, (d1, w) -> {
-            queuePos = w;
-            play(queue.get(w).url, queue.get(w).name);
+        final List<Vid> q = ctx.queue();
+        String[] labels = new String[q.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = (i == ctx.currentQueueIndex() ? "\u25B6 " : "") + q.get(i).name;
+        String src = ctx.sourceType() == PlaybackContext.Source.CHANNEL ? " - channel" : "";
+        new AlertDialog.Builder(this).setTitle("Queue (" + q.size() + ")" + src).setItems(labels, (d1, w) -> {
+            Vid p = ctx.moveTo(w);
+            if (p != null) {
+                skipBudget = 0;
+                play(p.url, p.name);
+            }
         }).show();
     }
 
