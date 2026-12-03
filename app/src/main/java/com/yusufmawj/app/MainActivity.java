@@ -314,6 +314,7 @@ public class MainActivity extends Activity {
     protected void onNewIntent(android.content.Intent i) {
         super.onNewIntent(i);
         setIntent(i);
+        if (i != null && i.getAction() == null && i.getData() == null) showPlayerScreen();
         handleIntent();
     }
 
@@ -399,6 +400,7 @@ public class MainActivity extends Activity {
         status.setTextColor(Color.LTGRAY);
         status.setPadding(dp(4), dp(6), dp(4), dp(6));
         status.setText("Type a search or paste a YouTube link.");
+        status.setOnClickListener(v -> showPlayerScreen());
         root.addView(status);
         chrome.add(status);
 
@@ -1335,13 +1337,21 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Same as the Back button on the player screen: stops the video and shows the screen underneath. */
+    /** Back / swipe on the player screen: hides the player UI and keeps the video playing as audio in the background service. */
     private void closePlayerScreen() {
-        releasePlayer();
         playerBox.setVisibility(View.GONE);
         playerActions.setVisibility(View.GONE);
         applyPlayerLayout();
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    /** Brings the hidden player screen back while the same video keeps playing. */
+    private void showPlayerScreen() {
+        if (player == null || playerBox.getVisibility() == View.VISIBLE) return;
+        playerView.setPlayer(player);
+        playerBox.setVisibility(View.VISIBLE);
+        applyPlayerLayout();
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     @Override
