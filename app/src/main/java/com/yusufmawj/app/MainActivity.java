@@ -692,7 +692,7 @@ public class MainActivity extends Activity {
             if (current != null) openChannelProfile(current.getUploaderUrl(), current.getUploaderName());
         });
         final Button tbFeed = new Button(this);
-        tbFeed.setText("Feed");
+        tbFeed.setText("Feed list");
         tbFeed.setOnClickListener(v -> {
             if (lmode() == 1) setLayoutMode(0);
             panelOpen = !panelOpen;
