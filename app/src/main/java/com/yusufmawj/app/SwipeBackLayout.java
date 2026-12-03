@@ -10,17 +10,16 @@ import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
-import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.Interpolator;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
 /**
- * Finger-following "swipe back to Home" for the Feed screen.
- * The content follows the finger one to one, a Home layer underneath is revealed (parallax, scale, scrim),
- * a release past the distance or velocity threshold slides the screen off and navigates once,
- * otherwise the screen springs back. Horizontal vs vertical ownership is decided once per gesture.
+ * Finger-following "swipe back to Home" for the list screens (Feed, Subscriptions, ...).
+ * Ownership is decided in dispatchTouchEvent, before children or the disallow-intercept flag can matter, so a
+ * ListView that already started scrolling cannot take the gesture away. A horizontal drag in either direction
+ * works (the page follows the finger), a vertical drag scrolls as before.
  */
 final class SwipeBackLayout extends FrameLayout {
     interface Host {
@@ -37,7 +36,6 @@ final class SwipeBackLayout extends FrameLayout {
     private final Host host;
     private final int slop;
     private final float density;
-    private final int edge;
     private float distFraction = 0.30f;
     private float velocityDp = 800f;
     private int state = IDLE;
@@ -54,7 +52,6 @@ final class SwipeBackLayout extends FrameLayout {
         this.host = host;
         density = c.getResources().getDisplayMetrics().density;
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
-        edge = Math.round(20 * density);
         setBackgroundColor(Color.parseColor("#0E1520"));
         FrameLayout u = new FrameLayout(c);
         u.setBackgroundColor(Color.parseColor("#0E1520"));
@@ -88,71 +85,66 @@ final class SwipeBackLayout extends FrameLayout {
     private float width() { return Math.max(1, getWidth()); }
 
     @Override
-    public boolean onInterceptTouchEvent(MotionEvent ev) {
+    public boolean dispatchTouchEvent(MotionEvent ev) {
         int a = ev.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {
             recycle();
-            if (state == ANIM || state == DRAG) {
-                state = ANIM; // ignore a new gesture while the last one settles
-                return false;
+            if (state != ANIM) {
+                downX = ev.getX();
+                downY = ev.getY();
+                state = host.canSwipe() ? UNDECIDED : IGNORE;
+                vt = VelocityTracker.obtain();
+                vt.addMovement(ev);
             }
-            downX = ev.getX();
-            downY = ev.getY();
-            boolean nearEdge = downX < edge || downX > getWidth() - edge; // leave system back gestures alone
-            state = (!nearEdge && host.canSwipe()) ? UNDECIDED : IGNORE;
-            sign = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1 : 1;
-            vt = VelocityTracker.obtain();
-            vt.addMovement(ev);
-            return false;
+            return super.dispatchTouchEvent(ev);
         }
-        if (state == ANIM) return false;
-        if (vt != null) vt.addMovement(ev);
-        if (a == MotionEvent.ACTION_MOVE && state == UNDECIDED && decide(ev)) return true;
+        if (state == DRAG) {
+            handleDrag(ev);
+            return true;
+        }
+        if (state == UNDECIDED) {
+            if (vt != null) vt.addMovement(ev);
+            if (a == MotionEvent.ACTION_MOVE && claim(ev)) {
+                // the children get a cancel, from now on this view owns the gesture
+                MotionEvent cancel = MotionEvent.obtain(ev);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+                return true;
+            }
+        }
         if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
             if (state != ANIM) state = IDLE;
             recycle();
         }
-        return false;
+        return super.dispatchTouchEvent(ev);
     }
 
-    /** Decides gesture ownership once: vertical scroll, other direction, or our horizontal drag. */
-    private boolean decide(MotionEvent ev) {
+    /** Decides ownership once: clearly horizontal = ours (either direction), clearly vertical = the list's. */
+    private boolean claim(MotionEvent ev) {
         float dx = ev.getX() - downX, dy = ev.getY() - downY;
-        if (Math.abs(dy) > slop && Math.abs(dy) >= Math.abs(dx)) {
-            state = IGNORE; // vertical scroll owns this gesture
-        } else if (Math.abs(dx) > slop) {
-            if (Math.abs(dx) > Math.abs(dy) * 1.5f && dx * sign > 0) {
-                state = DRAG;
-                originX = ev.getX();
-                drag = 0;
-                beginDrag();
-                return true;
-            }
-            if (Math.abs(dx) > Math.abs(dy) * 1.5f) state = IGNORE; // horizontal but the other direction
+        float ax = Math.abs(dx), ay = Math.abs(dy);
+        if (ax > slop && ax > ay * 1.2f) {
+            state = DRAG;
+            sign = dx > 0 ? 1 : -1;
+            originX = ev.getX();
+            drag = 0;
+            beginDrag();
+            return true;
+        }
+        if (ay > slop && ay > ax * 1.2f || ay > slop * 3 || ax > slop * 3) {
+            state = IGNORE;
         }
         return false;
     }
 
-    @Override
-    public boolean onTouchEvent(MotionEvent ev) {
-        if (state == UNDECIDED || state == IGNORE) {
-            // the child did not take the touch: still decide ownership here
-            if (vt != null) vt.addMovement(ev);
-            int act = ev.getActionMasked();
-            if (act == MotionEvent.ACTION_MOVE && state == UNDECIDED && decide(ev)) return true;
-            if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-                state = IDLE;
-                recycle();
-            }
-            return false;
-        }
-        if (state != DRAG) return false;
+    private void handleDrag(MotionEvent ev) {
         if (vt != null) vt.addMovement(ev);
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_MOVE:
                 drag = (ev.getX() - originX) * sign;
                 apply(offsetFor(drag));
-                return true;
+                break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 float vBack = 0;
@@ -165,13 +157,13 @@ final class SwipeBackLayout extends FrameLayout {
                 boolean go = !cancelled && cur > 0 && (cur / width() >= distFraction || vBack >= velocityDp) && vBack > -velocityDp;
                 recycle();
                 settle(cur, go);
-                return true;
+                break;
             default:
-                return true;
+                break;
         }
     }
 
-    /** One-to-one follow, rubber band when pulled the wrong way, light resistance in the last 8% of the width. */
+    /** One-to-one follow, rubber band when pulled back past the start, light resistance in the last 8% of the width. */
     private float offsetFor(float d) {
         float w = width();
         if (d < 0) {
@@ -186,8 +178,7 @@ final class SwipeBackLayout extends FrameLayout {
     private void beginDrag() {
         underlay.setVisibility(View.VISIBLE);
         content.setElevation(16 * density);
-        ViewGroup p = (ViewGroup) getParent();
-        if (p != null) p.requestDisallowInterceptTouchEvent(true);
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
         apply(0);
     }
 

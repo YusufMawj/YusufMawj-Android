@@ -576,7 +576,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean canSwipe() {
                 swipeHost.configure(prefs.getInt("sb_dist_pct", 30) / 100f, prefs.getInt("sb_vel_dp", 800));
-                return mode == 1 && playerBox != null && !fullscreen;
+                return mode != 0 && playerBox != null && !fullscreen;
             }
 
             @Override

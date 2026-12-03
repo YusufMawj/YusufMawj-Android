@@ -178,21 +178,47 @@ public class SwipeBackUiTest {
     }
 
     @Test
-    public void rtlSwipesTheOtherWayAndEdgesAreIgnored() throws Exception {
-        final int[] r = new int[3];
+    public void bothDirectionsAndEdgeStartsWork() throws Exception {
+        final int[] r = new int[4];
         ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class);
         Thread.sleep(1500);
         sc.onActivity(a -> {
             try {
                 feedMode(a);
                 SwipeBackLayout h = (SwipeBackLayout) get(a, "swipeHost");
-                h.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
                 float w = h.getWidth(), y = h.getHeight() / 2f;
-                swipe(h, w * 0.3f, y, w * 0.9f, y, 10, 400); // LTR direction in an RTL layout: ignored
+                swipe(h, w * 0.8f, y, w * 0.1f, y, 10, 400); // right to left
+            } catch (Throwable e) {
+                throw new RuntimeException(e);
+            }
+        });
+        settle();
+        sc.onActivity(a -> {
+            try {
                 r[0] = mode(a);
-                swipe(h, w * 0.95f, y, w * 0.1f, y, 10, 400); // starts inside the 20dp edge strip: left to the system
+                feedMode(a);
+                SwipeBackLayout h = (SwipeBackLayout) get(a, "swipeHost");
+                float w = h.getWidth(), y = h.getHeight() / 2f;
+                swipe(h, w * 0.02f, y, w * 0.8f, y, 10, 400); // left to right, starting at the very edge
+            } catch (Throwable e) {
+                throw new RuntimeException(e);
+            }
+        });
+        settle();
+        sc.onActivity(a -> {
+            try {
                 r[1] = mode(a);
-                swipe(h, w * 0.8f, y, w * 0.1f, y, 10, 400); // RTL back direction
+                feedMode(a);
+                SwipeBackLayout h = (SwipeBackLayout) get(a, "swipeHost");
+                float w = h.getWidth(), y = h.getHeight() / 2f;
+                // a child list that already asked its parents not to intercept (it does this when it starts scrolling)
+                final long t0 = SystemClock.uptimeMillis();
+                h.dispatchTouchEvent(MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, w * 0.3f, y, 0));
+                h.requestDisallowInterceptTouchEvent(true);
+                h.dispatchTouchEvent(MotionEvent.obtain(t0, t0 + 60, MotionEvent.ACTION_MOVE, w * 0.4f, y + 4, 0));
+                h.dispatchTouchEvent(MotionEvent.obtain(t0, t0 + 120, MotionEvent.ACTION_MOVE, w * 0.6f, y + 8, 0));
+                h.dispatchTouchEvent(MotionEvent.obtain(t0, t0 + 180, MotionEvent.ACTION_MOVE, w * 0.85f, y + 10, 0));
+                h.dispatchTouchEvent(MotionEvent.obtain(t0, t0 + 240, MotionEvent.ACTION_UP, w * 0.9f, y + 10, 0));
             } catch (Throwable e) {
                 throw new RuntimeException(e);
             }
@@ -201,13 +227,29 @@ public class SwipeBackUiTest {
         sc.onActivity(a -> {
             try {
                 r[2] = mode(a);
+                // other screens (subscriptions mode 2) are swipeable too
+                Method m = MainActivity.class.getDeclaredMethod("setModeQuiet", int.class);
+                m.setAccessible(true);
+                m.invoke(a, 2);
+                SwipeBackLayout h = (SwipeBackLayout) get(a, "swipeHost");
+                float w = h.getWidth(), y = h.getHeight() / 2f;
+                swipe(h, w * 0.2f, y, w * 0.9f, y, 8, 300);
             } catch (Throwable e) {
                 throw new RuntimeException(e);
             }
         });
-        assertEquals("wrong direction in RTL does nothing", 1, r[0]);
-        assertEquals("edge start does nothing", 1, r[1]);
-        assertEquals("RTL back direction opens Home", 0, r[2]);
+        settle();
+        sc.onActivity(a -> {
+            try {
+                r[3] = mode(a);
+            } catch (Throwable e) {
+                throw new RuntimeException(e);
+            }
+        });
+        assertEquals("right-to-left swipe opens Home", 0, r[0]);
+        assertEquals("left-to-right swipe from the edge opens Home", 0, r[1]);
+        assertEquals("a child that disallowed intercept cannot take the gesture away", 0, r[2]);
+        assertEquals("subscriptions screen swipes Home too", 0, r[3]);
     }
 
     @Test
