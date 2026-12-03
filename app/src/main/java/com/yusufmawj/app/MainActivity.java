@@ -527,8 +527,8 @@ public class MainActivity extends Activity {
         LinearLayout dlBtns = new LinearLayout(this);
         dlBtns.setOrientation(LinearLayout.HORIZONTAL);
         Button clr = new Button(this);
-        clr.setText("Clear all");
-        clr.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Clear all downloads?")
+        clr.setText("Clear completed");
+        clr.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Clear completed downloads?")
                 .setMessage("Remove every finished item from the list. Choose whether to delete the files too.")
                 .setPositiveButton("List only", (d1, w1) -> clearDownloads(false))
                 .setNeutralButton("List + files", (d1, w1) -> clearDownloads(true))
@@ -543,6 +543,25 @@ public class MainActivity extends Activity {
         });
         dlBtns.addView(dlViewBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         dlBar.addView(dlBtns);
+        LinearLayout dlBtns2 = new LinearLayout(this);
+        dlBtns2.setOrientation(LinearLayout.HORIZONTAL);
+        Button bFilter = new Button(this);
+        bFilter.setText("Filter / \u062A\u0635\u0641\u064A\u0629");
+        bFilter.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Filter")
+                .setItems(new String[]{"All / \u0627\u0644\u0643\u0644", "Videos / \u0641\u064A\u062F\u064A\u0648", "Music / \u0645\u0648\u0633\u064A\u0642\u0649", "Other / \u0623\u062E\u0631\u0649"},
+                        (d1, w1) -> { dlFilter = w1; showDownloads(); }).show());
+        dlBtns2.addView(bFilter, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button bSortDl = new Button(this);
+        bSortDl.setText("Sort / \u062A\u0631\u062A\u064A\u0628");
+        bSortDl.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Sort")
+                .setItems(new String[]{"Newest / \u0627\u0644\u0623\u062D\u062F\u062B", "Oldest / \u0627\u0644\u0623\u0642\u062F\u0645", "Largest / \u0627\u0644\u0623\u0643\u0628\u0631", "A-Z"},
+                        (d1, w1) -> { dlSort = w1; showDownloads(); }).show());
+        dlBtns2.addView(bSortDl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button bRef = new Button(this);
+        bRef.setText("Refresh / \u062A\u062D\u062F\u064A\u062B");
+        bRef.setOnClickListener(v -> { lastRecon = 0; showDownloads(); });
+        dlBtns2.addView(bRef, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        dlBar.addView(dlBtns2);
         dlProgress = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         dlProgress.setMax(100);
         dlProgress.setVisibility(View.GONE);
@@ -970,7 +989,8 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (player != null && listener != null) player.removeListener(listener);
         if (player == null || !player.getPlayWhenReady()) releasePlayer();
-        io.shutdownNow();
+        if (hasActiveDownloads()) io.shutdown();
+        else io.shutdownNow();
         super.onDestroy();
     }
 
@@ -1608,6 +1628,7 @@ public class MainActivity extends Activity {
     private void download(final String url, final String filename, final String mime, final String label) {
         status.setText("Starting download: " + filename);
         final Runnable again = () -> download(url, filename, mime, label);
+        cancelled.remove(filename);
         setActive(filename, "0%", again);
         io.execute(() -> {
             try {
@@ -1635,18 +1656,18 @@ public class MainActivity extends Activity {
                         android.content.ContentValues cv = new android.content.ContentValues();
                         cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, filename);
                         cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
-                        cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download");
+                        cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relPath(mime));
                         cv.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
                         pending = getContentResolver().insert(
                                 android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
                         if (pending == null) throw new java.io.IOException("could not create file in Downloads");
                         out = getContentResolver().openOutputStream(pending);
                     } else {
-                        java.io.File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                        dir.mkdirs();
+                        java.io.File dir = legacyDir(mime);
                         file = new java.io.File(dir, filename);
                         out = new java.io.FileOutputStream(file);
                     }
+                    partial.put(filename, pending != null ? pending.toString() : file.getAbsolutePath());
                     java.io.InputStream in = resp.body().byteStream();
                     byte[] buf = new byte[65536];
                     long got = 0;
@@ -1662,6 +1683,7 @@ public class MainActivity extends Activity {
                                     ? "Downloading " + (got * 100 / total) + "% (" + (got / 1048576) + " MB)"
                                     : "Downloading " + (got / 1048576) + " MB";
                             runOnUiThread(() -> status.setText(msg));
+                            if (cancelled.contains(filename)) throw new java.io.IOException("Cancelled");
                             setActive(filename, total > 0 ? (got * 100 / total) + "%" : (got / 1048576) + " MB", null);
                         }
                     }
@@ -1671,8 +1693,10 @@ public class MainActivity extends Activity {
                         cv.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
                         getContentResolver().update(pending, cv, null, null);
                     }
+                    if (got == 0 || (total > 0 && got < total)) throw new java.io.IOException("Incomplete download (" + got + " of " + total + " bytes)");
                     final long fg = got;
                     final String ref = pending != null ? pending.toString() : file.getAbsolutePath();
+                    partial.remove(filename);
                     recordDownload(filename, mime, ref, got);
                     clearActive(filename);
                     runOnUiThread(() -> {
@@ -1681,8 +1705,14 @@ public class MainActivity extends Activity {
                     });
                 }
             } catch (final Throwable e) {
-                setActive(filename, "FAILED: " + e, null);
-                runOnUiThread(() -> fail("Download failed: " + e));
+                cleanPartial(filename);
+                if (cancelled.remove(filename)) {
+                    clearActive(filename);
+                    runOnUiThread(() -> fail("Download cancelled: " + filename));
+                } else {
+                    setActive(filename, "FAILED: " + friendly(e), null);
+                    runOnUiThread(() -> fail("Download failed: " + friendly(e)));
+                }
             }
         });
     }
@@ -1754,7 +1784,7 @@ public class MainActivity extends Activity {
             android.content.ContentValues cv = new android.content.ContentValues();
             cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, filename);
             cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
-            cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download");
+            cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relPath(mime));
             Uri u = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
             if (u == null) throw new java.io.IOException("could not create file");
             java.io.OutputStream o = getContentResolver().openOutputStream(u);
@@ -1762,8 +1792,7 @@ public class MainActivity extends Activity {
             o.close();
             return u.toString();
         } else {
-            java.io.File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-            dir.mkdirs();
+            java.io.File dir = legacyDir(mime);
             java.io.File ff = new java.io.File(dir, filename);
             java.io.FileOutputStream o = new java.io.FileOutputStream(ff);
             o.write(data);
@@ -1814,6 +1843,8 @@ public class MainActivity extends Activity {
                 long now = System.currentTimeMillis();
                 if (now - lastUi > 700) {
                     lastUi = now;
+                    String cn = CUR.get();
+                    if (cn != null && cancelled.contains(cn)) throw new java.io.IOException("Cancelled");
                     final String msg = label + (total > 0 ? " " + (got * 100 / total) + "%" : " " + (got / 1048576) + " MB");
                     runOnUiThread(() -> status.setText(msg));
                 }
@@ -1831,23 +1862,31 @@ public class MainActivity extends Activity {
             android.content.ContentValues cv = new android.content.ContentValues();
             cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, filename);
             cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
-            cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download");
+            cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relPath(mime));
             cv.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
             pending = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
             if (pending == null) throw new java.io.IOException("could not create file in Downloads");
             out = getContentResolver().openOutputStream(pending);
         } else {
-            java.io.File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-            dir.mkdirs();
+            java.io.File dir = legacyDir(mime);
             file = new java.io.File(dir, filename);
             out = new java.io.FileOutputStream(file);
         }
-        java.io.InputStream in = new java.io.FileInputStream(src);
+        try {
+            java.io.InputStream in = new java.io.FileInputStream(src);
         byte[] buf = new byte[65536];
         int n;
         while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
         in.close();
         out.close();
+        } catch (java.io.IOException | RuntimeException ex) {
+            try {
+                if (pending != null) getContentResolver().delete(pending, null, null);
+                else if (file != null) file.delete();
+            } catch (Throwable ignored) {
+            }
+            throw ex;
+        }
         if (pending != null) {
             android.content.ContentValues cv = new android.content.ContentValues();
             cv.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
@@ -1946,9 +1985,11 @@ public class MainActivity extends Activity {
             final int h = vo.getHeight();
             final String name = dlName != null && !dlName.trim().isEmpty() ? baseName(s) + ".mp4" : safeName(s.getName()) + " " + h + "p.mp4";
             fail0("Downloading " + h + "p video + audio, then merging...");
+            cancelled.remove(name);
             setActive(name, "starting", () -> downloadVideo());
             io.execute(() -> {
                 java.io.File tv = null, ta = null, to = null;
+                CUR.set(name);
                 try {
                     tv = java.io.File.createTempFile("yvid", ".mp4", getCacheDir());
                     ta = java.io.File.createTempFile("yaud", ".m4a", getCacheDir());
@@ -1968,7 +2009,7 @@ public class MainActivity extends Activity {
                         Toast.makeText(this, "Saved to Downloads: " + name, Toast.LENGTH_LONG).show();
                     });
                 } catch (final Throwable e) {
-                    setActive(name, "FAILED: " + e, null);
+                    if (cancelled.remove(name)) clearActive(name); else setActive(name, "FAILED: " + friendly(e), null);
                     runOnUiThread(() -> fail("Video download failed: " + e));
                 } finally {
                     if (tv != null) tv.delete();
@@ -2001,9 +2042,11 @@ public class MainActivity extends Activity {
         }
         final String url = best.getContent();
         final String name = baseName(current) + ".mp3";
+        cancelled.remove(name);
         setActive(name, "starting", () -> downloadAudio());
         io.execute(() -> {
             java.io.File ta = null, tm = null;
+            CUR.set(name);
             try {
                 ta = java.io.File.createTempFile("yaud", ".m4a", getCacheDir());
                 tm = java.io.File.createTempFile("ymp3", ".mp3", getCacheDir());
@@ -2020,7 +2063,7 @@ public class MainActivity extends Activity {
                     Toast.makeText(this, "Saved to Downloads: " + name, Toast.LENGTH_LONG).show();
                 });
             } catch (final Throwable e) {
-                setActive(name, "FAILED: " + e, null);
+                if (cancelled.remove(name)) clearActive(name); else setActive(name, "FAILED: " + friendly(e), null);
                 runOnUiThread(() -> fail("MP3 download failed: " + e));
             } finally {
                 if (ta != null) ta.delete();
@@ -2124,8 +2167,189 @@ public class MainActivity extends Activity {
         status.setText(items.isEmpty() ? "History is empty." : "History: " + items.size() + " videos. Long-press removes one.");
     }
 
-    private final java.util.LinkedHashMap<String, String> active = new java.util.LinkedHashMap<>();
+    private static final java.util.LinkedHashMap<String, String> active = new java.util.LinkedHashMap<>();
     private final java.util.Map<String, Runnable> retries = new java.util.HashMap<>();
+    private static final java.util.Set<String> cancelled = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+    private static final java.util.Map<String, String> partial = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final ThreadLocal<String> CUR = new ThreadLocal<>();
+    private int dlFilter = 0, dlSort = 0;
+    private long lastRecon = 0;
+
+    private static String relFolder(String mime) {
+        return mime != null && mime.startsWith("video") ? "Videos" : mime != null && mime.startsWith("audio") ? "Music" : "Other";
+    }
+
+    private static String relPath(String mime) {
+        return "Download/YusufMawj/" + relFolder(mime);
+    }
+
+    private java.io.File legacyDir(String mime) {
+        java.io.File d = new java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "YusufMawj/" + relFolder(mime));
+        d.mkdirs();
+        return d;
+    }
+
+    private static String friendly(Throwable e) {
+        String m = String.valueOf(e.getMessage());
+        if (m.contains("ENOSPC") || m.toLowerCase(Locale.US).contains("no space")) return "Not enough storage space";
+        if (e instanceof java.net.UnknownHostException || e instanceof java.net.SocketTimeoutException
+                || e instanceof java.net.ConnectException || e instanceof java.net.SocketException) return "Network lost or unavailable";
+        if (m.contains("HTTP 403") || m.contains("HTTP 410") || m.contains("HTTP 404")) return "Link expired or unavailable, reopen the video and retry";
+        if (m.equals("Cancelled")) return "Cancelled";
+        return e.toString();
+    }
+
+    private void markPartialNoop() {
+    }
+
+    private void cleanPartial(String name) {
+        String ref = partial.remove(name);
+        if (ref == null) return;
+        try {
+            if (ref.startsWith("content:")) getContentResolver().delete(Uri.parse(ref), null, null);
+            else new java.io.File(ref).delete();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private boolean hasActiveDownloads() {
+        synchronized (active) {
+            for (String v : active.values()) if (!v.startsWith("FAILED")) return true;
+        }
+        return false;
+    }
+
+    private void syncService() {
+        int n = 0;
+        String first = "";
+        synchronized (active) {
+            for (java.util.Map.Entry<String, String> e : active.entrySet()) {
+                if (e.getValue().startsWith("FAILED")) continue;
+                n++;
+                if (first.isEmpty()) first = e.getKey() + "  " + e.getValue();
+            }
+        }
+        try {
+            android.content.Intent i = new android.content.Intent(getApplicationContext(), DownloadService.class);
+            if (n > 0) {
+                i.putExtra("n", n);
+                i.putExtra("text", first);
+                if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+                else startService(i);
+            } else {
+                stopService(i);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void cancelDownload(String name) {
+        cancelled.add(name);
+        Toast.makeText(this, "Cancelling... / \u062C\u0627\u0631\u064A \u0627\u0644\u0625\u0644\u063A\u0627\u0621", Toast.LENGTH_SHORT).show();
+    }
+
+    private boolean dlExists(String ref) {
+        try {
+            if (ref == null || ref.isEmpty()) return false;
+            if (ref.startsWith("content:")) {
+                try (android.database.Cursor c = getContentResolver().query(Uri.parse(ref), new String[]{"_id"}, null, null, null)) {
+                    return c != null && c.moveToFirst();
+                }
+            }
+            return new java.io.File(ref).exists();
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    private void rediscover(JSONArray keep) {
+        if (android.os.Build.VERSION.SDK_INT < 29) return;
+        try {
+            java.util.HashSet<String> known = new java.util.HashSet<>();
+            for (int i = 0; i < keep.length(); i++) {
+                String r = keep.getJSONObject(i).optString("ref");
+                if (r.startsWith("content:")) known.add(r.substring(r.lastIndexOf('/') + 1));
+            }
+            Uri base = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+            try (android.database.Cursor c = getContentResolver().query(base,
+                    new String[]{"_id", "_display_name", "mime_type", "_size", "date_added"},
+                    "relative_path LIKE ? AND is_pending=0", new String[]{"Download/YusufMawj/%"}, null)) {
+                while (c != null && c.moveToNext()) {
+                    String id = String.valueOf(c.getLong(0));
+                    if (known.contains(id)) continue;
+                    JSONObject o = new JSONObject();
+                    o.put("id", java.util.UUID.randomUUID().toString());
+                    o.put("name", c.getString(1));
+                    o.put("mime", c.getString(2) == null ? "" : c.getString(2));
+                    o.put("ref", android.content.ContentUris.withAppendedId(base, c.getLong(0)).toString());
+                    o.put("size", c.getLong(3));
+                    o.put("time", c.getLong(4) * 1000L);
+                    o.put("status", "completed");
+                    keep.put(o);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void renameDownload(final String[] d) {
+        final android.widget.EditText et = new android.widget.EditText(this);
+        et.setText(d[0]);
+        et.setSingleLine(true);
+        new AlertDialog.Builder(this).setTitle("Rename / \u0625\u0639\u0627\u062F\u0629 \u062A\u0633\u0645\u064A\u0629").setView(et)
+                .setPositiveButton("OK", (x, w) -> {
+                    String nn = safeName(et.getText().toString().trim());
+                    int dot = d[0].lastIndexOf('.');
+                    if (!nn.contains(".") && dot > 0) nn = nn + d[0].substring(dot);
+                    if (nn.isEmpty() || nn.equals(d[0])) return;
+                    try {
+                        String newRef = d[2];
+                        if (d[2].startsWith("content:")) {
+                            android.content.ContentValues cv = new android.content.ContentValues();
+                            cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, nn);
+                            if (getContentResolver().update(Uri.parse(d[2]), cv, null, null) <= 0) throw new java.io.IOException("rename refused");
+                        } else {
+                            java.io.File f = new java.io.File(d[2]);
+                            java.io.File t = new java.io.File(f.getParentFile(), nn);
+                            if (!f.renameTo(t)) throw new java.io.IOException("rename failed");
+                            newRef = t.getAbsolutePath();
+                        }
+                        JSONArray a = new JSONArray(prefs.getString("dls", "[]"));
+                        for (int i = 0; i < a.length(); i++) {
+                            JSONObject o = a.getJSONObject(i);
+                            if (o.optString("ref").equals(d[2])) {
+                                o.put("name", nn);
+                                o.put("ref", newRef);
+                            }
+                        }
+                        prefs.edit().putString("dls", a.toString()).apply();
+                    } catch (Throwable e) {
+                        Toast.makeText(this, "Rename failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                    lastRecon = 0;
+                    showDownloads();
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void infoDownload(String[] d) {
+        String loc = relPath(d[1]);
+        if (d[2].startsWith("content:")) {
+            try (android.database.Cursor c = getContentResolver().query(Uri.parse(d[2]), new String[]{"relative_path"}, null, null, null)) {
+                if (c != null && c.moveToFirst() && c.getString(0) != null) loc = c.getString(0);
+            } catch (Throwable ignored) {
+            }
+        } else {
+            loc = d[2];
+        }
+        long t = 0;
+        try {
+            t = Long.parseLong(d[4]);
+        } catch (Exception ignored) {
+        }
+        String msg = "Name: " + d[0] + "\nType: " + d[1] + "\nSize: " + sizeText(Long.parseLong(d[3].isEmpty() ? "0" : d[3]))
+                + "\nDate: " + (t > 0 ? new java.util.Date(t).toString() : "?") + "\nLocation: " + loc + "\nStatus: Completed / \u0645\u0643\u062A\u0645\u0644";
+        new AlertDialog.Builder(this).setTitle("Info / \u0645\u0639\u0644\u0648\u0645\u0627\u062A").setMessage(msg).setPositiveButton("OK", null).show();
+    }
 
     private void setActive(final String name, final String st, Runnable retry) {
         synchronized (active) {
@@ -2133,6 +2357,7 @@ public class MainActivity extends Activity {
             if (retry != null) retries.put(name, retry);
         }
         runOnUiThread(() -> {
+            syncService();
             if (mode == 4) showDownloads();
         });
     }
@@ -2141,8 +2366,10 @@ public class MainActivity extends Activity {
         synchronized (active) {
             active.remove(name);
             retries.remove(name);
+            cancelled.remove(name);
         }
         runOnUiThread(() -> {
+            syncService();
             if (mode == 4) showDownloads();
         });
     }
@@ -2156,9 +2383,14 @@ public class MainActivity extends Activity {
             o.put("ref", ref);
             o.put("size", size);
             o.put("time", System.currentTimeMillis());
+            o.put("id", java.util.UUID.randomUUID().toString());
+            o.put("status", "completed");
             JSONArray n = new JSONArray();
             n.put(o);
-            for (int i = 0; i < a.length() && i < 200; i++) n.put(a.get(i));
+            for (int i = 0; i < a.length() && i < 1000; i++) {
+                if (a.getJSONObject(i).optString("ref").equals(ref)) continue;
+                n.put(a.get(i));
+            }
             prefs.edit().putString("dls", n.toString()).apply();
         } catch (Exception ignored) {
         }
@@ -2180,33 +2412,86 @@ public class MainActivity extends Activity {
         synchronized (active) {
             for (java.util.Map.Entry<String, String> e : active.entrySet()) {
                 dls.add(new String[]{e.getKey(), "", "", "", "", e.getValue()});
-                subLabels.add("\u23F3  " + e.getKey() + (dlCompact ? "  " : "\n") + e.getValue());
                 String sv = e.getValue();
+                String ic = sv.startsWith("FAILED") ? "\u26A0\uFE0F  " : "\u23F3  ";
+                subLabels.add(ic + e.getKey() + (dlCompact ? "  " : "\n") + sv);
                 if (sv.endsWith("%")) {
                     try { pct = Math.max(pct, Integer.parseInt(sv.substring(0, sv.length() - 1))); any = true; } catch (Exception ignored2) { }
                 }
             }
         }
+        int activeCount = dls.size();
+        List<JSONObject> recs = new ArrayList<>();
+        long totalSize = 0;
         try {
             JSONArray a = new JSONArray(prefs.getString("dls", "[]"));
-            for (int i = 0; i < a.length(); i++) {
-                JSONObject o = a.getJSONObject(i);
+            JSONArray keep = a;
+            long now = System.currentTimeMillis();
+            if (now - lastRecon > 3000) {
+                lastRecon = now;
+                keep = new JSONArray();
+                boolean changed = false;
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject o = a.getJSONObject(i);
+                    if (dlExists(o.optString("ref"))) keep.put(o);
+                    else changed = true;
+                }
+                int before = keep.length();
+                rediscover(keep);
+                if (keep.length() != before) changed = true;
+                if (changed) prefs.edit().putString("dls", keep.toString()).apply();
+            }
+            for (int i = 0; i < keep.length(); i++) {
+                JSONObject o = keep.getJSONObject(i);
                 String mime = o.optString("mime");
-                String icon = mime.startsWith("video") ? "\uD83C\uDFAC" : mime.startsWith("audio") ? "\uD83C\uDFA7" : "\uD83D\uDCDD";
-                long size = o.optLong("size");
-                long t = o.optLong("time");
-                dls.add(new String[]{o.getString("name"), mime, o.getString("ref"), String.valueOf(size), String.valueOf(t), ""});
-                subLabels.add(icon + "  " + o.getString("name") + (dlCompact ? "  " : "\n") + sizeText(size)
-                        + (size > 0 ? "  \u2022  " : "") + (t > 0 ? df.format(new java.util.Date(t)) : "") + "  \u2022  100%");
+                boolean v = mime.startsWith("video"), au = mime.startsWith("audio");
+                if (dlFilter == 1 && !v) continue;
+                if (dlFilter == 2 && !au) continue;
+                if (dlFilter == 3 && (v || au)) continue;
+                recs.add(o);
+                totalSize += o.optLong("size");
             }
         } catch (Exception ignored) {
+        }
+        final int so = dlSort;
+        java.util.Collections.sort(recs, (x, y) -> {
+            if (so == 1) return Long.compare(x.optLong("time"), y.optLong("time"));
+            if (so == 2) return Long.compare(y.optLong("size"), x.optLong("size"));
+            if (so == 3) return x.optString("name").compareToIgnoreCase(y.optString("name"));
+            return Long.compare(y.optLong("time"), x.optLong("time"));
+        });
+        for (JSONObject o : recs) {
+            String mime = o.optString("mime");
+            String icon = mime.startsWith("video") ? "\uD83C\uDFAC" : mime.startsWith("audio") ? "\uD83C\uDFA7" : "\uD83D\uDCDD";
+            long size = o.optLong("size");
+            long t = o.optLong("time");
+            String nm = o.optString("name");
+            int dot = nm.lastIndexOf('.');
+            String ext = dot > 0 ? nm.substring(dot + 1).toUpperCase(Locale.US) : "";
+            dls.add(new String[]{nm, mime, o.optString("ref"), String.valueOf(size), String.valueOf(t), ""});
+            subLabels.add(icon + "  " + nm + (dlCompact ? "  " : "\n") + ext + (ext.isEmpty() ? "" : "  \u2022  ") + sizeText(size)
+                    + (size > 0 ? "  \u2022  " : "") + (t > 0 ? df.format(new java.util.Date(t)) : "") + "  \u2022  " + relFolder(mime) + "  \u2022  \u2714");
+        }
+        if (recs.isEmpty() && activeCount == 0) {
+            subLabels.add("No downloads yet. / \u0644\u0627 \u062A\u0648\u062C\u062F \u062A\u0646\u0632\u064A\u0644\u0627\u062A \u0628\u0639\u062F.");
         }
         if (dlProgress != null) {
             dlProgress.setVisibility(any ? View.VISIBLE : View.GONE);
             dlProgress.setProgress(pct);
         }
         subAdapterGet().notifyDataSetChanged();
-        status.setText(dls.isEmpty() ? "No downloads yet." : "Downloads (" + dls.size() + "). Tap an item for Open / Share / Delete.");
+        String free = "";
+        try {
+            android.os.StatFs sf = new android.os.StatFs(Environment.getExternalStorageDirectory().getPath());
+            free = "  \u2022  free " + sizeText(sf.getAvailableBytes());
+        } catch (Throwable ignored) {
+        }
+        String[] fn = {"All", "Videos", "Music", "Other"};
+        String[] sn = {"Newest", "Oldest", "Largest", "A-Z"};
+        status.setText(recs.isEmpty() && activeCount == 0
+                ? "No downloads yet. / \u0644\u0627 \u062A\u0648\u062C\u062F \u062A\u0646\u0632\u064A\u0644\u0627\u062A \u0628\u0639\u062F."
+                : "Downloads: " + recs.size() + " files (" + fn[dlFilter] + ", " + sn[dlSort] + ")  \u2022  " + sizeText(totalSize) + free
+                + (activeCount > 0 ? "  \u2022  " + activeCount + " active" : ""));
     }
 
     private List<Integer> heightsFor(StreamInfo s) {
@@ -2502,11 +2787,14 @@ public class MainActivity extends Activity {
         final boolean inProgress = !d[5].isEmpty();
         final boolean failed = d[5].startsWith("FAILED");
         String[] opts = inProgress
-                ? (failed ? new String[]{"Retry", "Remove from list"} : new String[]{"In progress..."})
-                : new String[]{"Open", "Share", "Delete file"};
+                ? (failed ? new String[]{"Retry", "Remove from list"} : new String[]{"Cancel download", "Keep downloading"})
+                : new String[]{"Open", "Share", "Rename", "Info", "Delete file"};
         new AlertDialog.Builder(this).setTitle(d[0]).setItems(opts, (dlg, w) -> {
             if (inProgress) {
-                if (!failed) return;
+                if (!failed) {
+                    if (w == 0) cancelDownload(d[0]);
+                    return;
+                }
                 if (w == 0) {
                     Runnable r;
                     synchronized (active) {
@@ -2550,6 +2838,10 @@ public class MainActivity extends Activity {
                 } catch (Throwable e) {
                     Toast.makeText(this, "Share failed: " + e, Toast.LENGTH_LONG).show();
                 }
+            } else if (w == 2) {
+                renameDownload(d);
+            } else if (w == 3) {
+                infoDownload(d);
             } else {
                 try {
                     if (u != null) getContentResolver().delete(u, null, null);
