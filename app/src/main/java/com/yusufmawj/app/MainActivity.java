@@ -2473,7 +2473,7 @@ public class MainActivity extends Activity {
                     + (size > 0 ? "  \u2022  " : "") + (t > 0 ? df.format(new java.util.Date(t)) : "") + "  \u2022  " + relFolder(mime) + "  \u2022  \u2714");
         }
         if (recs.isEmpty() && activeCount == 0) {
-            subLabels.add("No downloads yet. / \u0644\u0627 \u062A\u0648\u062C\u062F \u062A\u0646\u0632\u064A\u0644\u0627\u062A \u0628\u0639\u062F.");
+            subLabels.add("\u0644\u0627 \u062A\u0648\u062C\u062F \u062A\u0646\u0632\u064A\u0644\u0627\u062A \u0628\u0639\u062F  /  No downloads (list is empty)");
         }
         if (dlProgress != null) {
             dlProgress.setVisibility(any ? View.VISIBLE : View.GONE);
@@ -2489,7 +2489,7 @@ public class MainActivity extends Activity {
         String[] fn = {"All", "Videos", "Music", "Other"};
         String[] sn = {"Newest", "Oldest", "Largest", "A-Z"};
         status.setText(recs.isEmpty() && activeCount == 0
-                ? "No downloads yet. / \u0644\u0627 \u062A\u0648\u062C\u062F \u062A\u0646\u0632\u064A\u0644\u0627\u062A \u0628\u0639\u062F."
+                ? "No downloads yet."
                 : "Downloads: " + recs.size() + " files (" + fn[dlFilter] + ", " + sn[dlSort] + ")  \u2022  " + sizeText(totalSize) + free
                 + (activeCount > 0 ? "  \u2022  " + activeCount + " active" : ""));
     }
