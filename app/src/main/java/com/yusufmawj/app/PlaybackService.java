@@ -11,7 +11,11 @@ import android.graphics.Bitmap;
 import android.os.Build;
 import android.os.IBinder;
 
+import androidx.core.app.NotificationCompat;
+import androidx.media3.common.ForwardingPlayer;
+import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
+import androidx.media3.session.MediaSession;
 import androidx.media3.ui.PlayerNotificationManager;
 
 /** Foreground service that keeps playback alive and shows media controls in the notification. */
@@ -19,6 +23,7 @@ public class PlaybackService extends Service {
     private static final String CHANNEL = "mawj_playback";
     private static final int ID = 7;
     private PlayerNotificationManager pnm;
+    private MediaSession session;
 
     @Override
     public void onCreate() {
@@ -77,6 +82,24 @@ public class PlaybackService extends Service {
                     }
                 })
                 .build();
+        pnm.setUseStopAction(true);
+        pnm.setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+        try {
+            // Exposes title/artist and transport controls to the lock screen,
+            // Bluetooth and headset buttons (needed on Android 13+).
+            session = new MediaSession.Builder(this, new ForwardingPlayer(p) {
+                @Override
+                public MediaMetadata getMediaMetadata() {
+                    return new MediaMetadata.Builder()
+                            .setTitle(PlayerHolder.title)
+                            .setArtist(PlayerHolder.uploader)
+                            .build();
+                }
+            }).build();
+            pnm.setMediaSessionToken(session.getSessionCompatToken());
+        } catch (Throwable e) {
+            session = null;
+        }
         pnm.setPlayer(p);
     }
 
@@ -107,6 +130,10 @@ public class PlaybackService extends Service {
         if (pnm != null) {
             pnm.setPlayer(null);
             pnm = null;
+        }
+        if (session != null) {
+            session.release();
+            session = null;
         }
         stopForeground(true);
         super.onDestroy();

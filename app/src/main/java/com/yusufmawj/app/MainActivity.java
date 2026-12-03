@@ -862,6 +862,12 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onIsPlayingChanged(boolean playing) {
+                if (playing) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+
+            @Override
             public void onPlaybackStateChanged(int st) {
                 if (st == Player.STATE_BUFFERING) status.setText("Buffering...");
                 else if (st == Player.STATE_READY) status.setText("Playing: " + playerTitle.getText());
@@ -874,6 +880,8 @@ public class MainActivity extends Activity {
         };
         player.addListener(listener);
         playerView.setPlayer(player);
+        PlayerHolder.title = s.getName();
+        PlayerHolder.uploader = s.getUploaderName() == null ? "" : s.getUploaderName();
         player.setMediaSource(src);
         player.prepare();
         if (resumeMs > 0) {
@@ -933,9 +941,29 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (player != null) {
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                    .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, false).build());
+        }
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
-        if (player != null && !prefs.getBoolean("bg", true) && !(android.os.Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode())) player.pause();
+        if (player != null) {
+            boolean pip = android.os.Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode();
+            if (!pip) {
+                if (!prefs.getBoolean("bg", true)) {
+                    player.pause();
+                } else {
+                    // Audio keeps playing; stop decoding video while nothing is visible.
+                    player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                            .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, true).build());
+                }
+            }
+        }
     }
 
     @Override
