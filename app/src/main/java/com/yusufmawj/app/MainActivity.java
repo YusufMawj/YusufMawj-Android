@@ -294,6 +294,8 @@ public class MainActivity extends Activity {
             playerTitle.setText(PlayerHolder.title);
             playerBox.setVisibility(View.VISIBLE);
             status.setText("Playing: " + PlayerHolder.title);
+            hookVideoSize();
+            applyPlayerLayout();
         }
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
@@ -324,15 +326,10 @@ public class MainActivity extends Activity {
     @Override
     public void onPictureInPictureModeChanged(boolean inPip, android.content.res.Configuration c) {
         super.onPictureInPictureModeChanged(inPip, c);
-        int vis = inPip ? View.GONE : View.VISIBLE;
-        for (View v : chrome) v.setVisibility(vis);
-        if (dlBar != null) dlBar.setVisibility(vis == View.VISIBLE && mode == 4 ? View.VISIBLE : View.GONE);
+        inPipMode = inPip;
         playerView.setUseController(!inPip);
-        playerTitle.setVisibility(vis);
-        playerActions.setVisibility(inPip || current == null ? View.GONE : View.VISIBLE);
-        ViewGroup.LayoutParams lp = playerBox.getLayoutParams();
-        lp.height = inPip ? ViewGroup.LayoutParams.MATCH_PARENT : dp(240);
-        playerBox.setLayoutParams(lp);
+        playerTitle.setVisibility(inPip ? View.GONE : View.VISIBLE);
+        applyPlayerLayout();
     }
 
     private void buildUi() {
@@ -640,13 +637,22 @@ public class MainActivity extends Activity {
         bCast.setOnClickListener(v -> showCastDialog());
         actions.addView(bSub, new LinearLayout.LayoutParams(0, -2, 1f));
         actions.addView(bDl, new LinearLayout.LayoutParams(0, -2, 1f));
-        actions.addView(bCast, new LinearLayout.LayoutParams(0, -2, 1f));
+        final Button bMore = new Button(this);
+        bMore.setText("More \u25BE");
+        actions.addView(bMore, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         Button bPl = new Button(this);
         bPl.setText("Add to playlist");
         bPl.setOnClickListener(v -> addToPlaylist());
+        row2.addView(bCast, new LinearLayout.LayoutParams(0, -2, 1f));
         row2.addView(bPl, new LinearLayout.LayoutParams(0, -2, 1f));
+        row2.setVisibility(View.GONE);
+        bMore.setOnClickListener(v -> {
+            boolean o = row2.getVisibility() != View.VISIBLE;
+            row2.setVisibility(o ? View.VISIBLE : View.GONE);
+            bMore.setText(o ? "More \u25B4" : "More \u25BE");
+        });
         LinearLayout tb = new LinearLayout(this);
         tb.setOrientation(LinearLayout.HORIZONTAL);
         tbCc = new Button(this);
@@ -685,6 +691,68 @@ public class MainActivity extends Activity {
         playerChan.setOnClickListener(v -> {
             if (current != null) openChannelProfile(current.getUploaderUrl(), current.getUploaderName());
         });
+        final Button tbFeed = new Button(this);
+        tbFeed.setText("Feed");
+        tbFeed.setOnClickListener(v -> {
+            if (lmode() == 1) setLayoutMode(0);
+            panelOpen = !panelOpen;
+            applyPlayerLayout();
+        });
+        final Button tbMode = new Button(this);
+        tbMode.setText("Mode");
+        tbMode.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Layout mode")
+                .setItems(new String[]{"Immersive (default)", "Standard", "Browse"}, (d1, w1) -> setLayoutMode(w1)).show());
+        LinearLayout ctlRow = new LinearLayout(this);
+        ctlRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (Button cb : new Button[]{tbCc, tbAu, tbQ, tbSp, tbList, ovPop, ovFit, ovRot, ovFs, tbFeed, tbMode}) {
+            if (cb.getParent() instanceof ViewGroup) ((ViewGroup) cb.getParent()).removeView(cb);
+            cb.setAllCaps(false);
+            cb.setTextSize(12);
+            cb.setMinWidth(0);
+            cb.setMinHeight(0);
+            cb.setPadding(dp(10), dp(4), dp(10), dp(4));
+            ctlRow.addView(cb, new LinearLayout.LayoutParams(-2, dp(34)));
+        }
+        ctlScroll = new android.widget.HorizontalScrollView(this);
+        ctlScroll.setHorizontalScrollBarEnabled(false);
+        ctlScroll.setBackgroundColor(Color.parseColor("#99000000"));
+        ctlScroll.addView(ctlRow);
+        ctlScroll.setVisibility(View.GONE);
+        FrameLayout.LayoutParams cLp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        cLp.topMargin = dp(30);
+        playerBox.addView(ctlScroll, cLp);
+        ov.setVisibility(View.GONE);
+        tb.setVisibility(View.GONE);
+        TextView ctlToggle = new TextView(this);
+        ctlToggle.setText("\u22EF");
+        ctlToggle.setTextColor(Color.WHITE);
+        ctlToggle.setTextSize(20);
+        ctlToggle.setGravity(Gravity.CENTER);
+        ctlToggle.setBackgroundColor(Color.parseColor("#66000000"));
+        ctlToggle.setContentDescription("player controls");
+        ctlToggle.setOnClickListener(v -> {
+            if (ctlScroll.getVisibility() == View.VISIBLE) playerView.hideController();
+            else playerView.showController();
+        });
+        playerBox.addView(ctlToggle, new FrameLayout.LayoutParams(dp(40), dp(30), Gravity.TOP | Gravity.END));
+        playerView.setControllerShowTimeoutMs(3500);
+        playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) vv ->
+                ctlScroll.setVisibility(vv == View.VISIBLE ? View.VISIBLE : View.GONE));
+        final android.view.GestureDetector gd = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onFling(android.view.MotionEvent e1, android.view.MotionEvent e2, float vx, float vy) {
+                if (e1 == null || e2 == null) return false;
+                float dx = e2.getX() - e1.getX(), dy = e2.getY() - e1.getY();
+                if (Math.abs(dx) < dp(120) || Math.abs(dx) < 2 * Math.abs(dy) || Math.abs(vx) < 800) return false;
+                if (e1.getY() > playerView.getHeight() - dp(72)) return false;
+                swipeVideo(dx < 0 ? 1 : -1);
+                return true;
+            }
+        });
+        playerView.setOnTouchListener((vv, ev) -> {
+            gd.onTouchEvent(ev);
+            return false;
+        });
         box.addView(tb);
         box.addView(playerChan);
         box.addView(actions);
@@ -693,8 +761,183 @@ public class MainActivity extends Activity {
         box.setVisibility(View.GONE);
         root.addView(playerBox, new LinearLayout.LayoutParams(-1, dp(240)));
         root.addView(box);
+        rootView = root;
+        feedHandle = new TextView(this);
+        feedHandle.setGravity(Gravity.CENTER);
+        feedHandle.setTextColor(Color.WHITE);
+        feedHandle.setBackgroundColor(Color.parseColor("#1B2636"));
+        feedHandle.setText("\u25B2 Feed  /  \u0627\u0644\u0641\u064A\u062F");
+        feedHandle.setVisibility(View.GONE);
+        final float[] y0 = new float[1];
+        feedHandle.setOnTouchListener((vv, ev) -> {
+            if (ev.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                y0[0] = ev.getRawY();
+                return true;
+            }
+            if (ev.getAction() == android.view.MotionEvent.ACTION_UP) {
+                float dy = ev.getRawY() - y0[0];
+                boolean open = dy < -dp(24) ? true : dy > dp(24) ? false : !(lmode() == 2 || panelOpen);
+                panelOpen = open;
+                if (!open && lmode() == 2) setLayoutMode(0);
+                else applyPlayerLayout();
+            }
+            return true;
+        });
+        root.addView(feedHandle, new LinearLayout.LayoutParams(-1, dp(36)));
+        feedPanel = new LinearLayout(this);
+        feedPanel.setOrientation(LinearLayout.VERTICAL);
+        feedPanel.setVisibility(View.GONE);
+        feedListView = new ListView(this);
+        feedListView.setDividerHeight(0);
+        panelAdapter = new ResultAdapter(panelData);
+        feedListView.setAdapter(panelAdapter);
+        feedListView.setOnItemClickListener((p, v, pos, id) -> {
+            if (pos >= panelData.size()) return;
+            queue = new ArrayList<>(panelData);
+            queuePos = pos;
+            if (lmode() != 2) panelOpen = false;
+            play(panelData.get(pos).url, panelData.get(pos).name);
+            applyPlayerLayout();
+        });
+        feedPanel.addView(feedListView, new LinearLayout.LayoutParams(-1, -1));
+        root.addView(feedPanel, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         setContentView(root);
+    }
+
+    private LinearLayout rootView, feedPanel;
+    private TextView feedHandle;
+    private ListView feedListView;
+    private android.widget.HorizontalScrollView ctlScroll;
+    private ResultAdapter panelAdapter;
+    private final List<Vid> panelData = new ArrayList<>();
+    private boolean inPipMode = false, chromeHidden = false, sysHidden = false, panelOpen = false;
+    private float vidAr = 16f / 9f;
+    private Object hookedPlayer;
+    private final java.util.HashMap<View, Integer> chromeSaved = new java.util.HashMap<>();
+
+    /** 0 = Immersive (default), 1 = Standard, 2 = Browse. */
+    private int lmode() {
+        return prefs.getInt("lmode", 0);
+    }
+
+    private void setLayoutMode(int m) {
+        prefs.edit().putInt("lmode", m).apply();
+        if (m == 2) panelOpen = true;
+        else if (m == 1) panelOpen = false;
+        applyPlayerLayout();
+    }
+
+    private void setChrome(boolean show) {
+        if (!show && !chromeHidden) {
+            chromeSaved.clear();
+            for (View v : chrome) chromeSaved.put(v, v.getVisibility());
+            for (View v : chrome) v.setVisibility(View.GONE);
+            if (dlBar != null) dlBar.setVisibility(View.GONE);
+            chromeHidden = true;
+        } else if (show && chromeHidden) {
+            for (View v : chrome) {
+                Integer o = chromeSaved.get(v);
+                v.setVisibility(o == null ? View.VISIBLE : o);
+            }
+            if (dlBar != null) dlBar.setVisibility(mode == 4 && playerBox.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
+            chromeHidden = false;
+        }
+    }
+
+    private void refreshPanelData() {
+        panelData.clear();
+        List<Vid> src = !feedAll.isEmpty() ? feedAll : (queue != null && !queue.isEmpty() ? queue : loadVids("history"));
+        for (int i = 0; i < src.size() && i < 150; i++) panelData.add(src.get(i));
+        panelAdapter.notifyDataSetChanged();
+    }
+
+    private void swipeVideo(int d) {
+        if (queue == null || queue.isEmpty()) {
+            Toast.makeText(this, "No other video in the queue. Start a video from a list or the Feed panel.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int n = queuePos + d;
+        if (n < 0 || n >= queue.size()) {
+            Toast.makeText(this, d > 0 ? "Last video in the queue" : "First video in the queue", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        queuePos = n;
+        play(queue.get(n).url, queue.get(n).name);
+    }
+
+    private void hookVideoSize() {
+        if (player == null || hookedPlayer == player) return;
+        hookedPlayer = player;
+        player.addListener(new Player.Listener() {
+            @Override
+            public void onVideoSizeChanged(androidx.media3.common.VideoSize vs) {
+                if (vs.width > 0 && vs.height > 0) {
+                    vidAr = vs.width * vs.pixelWidthHeightRatio / vs.height;
+                    runOnUiThread(() -> applyPlayerLayout());
+                }
+            }
+        });
+        androidx.media3.common.VideoSize now = player.getVideoSize();
+        if (now.width > 0 && now.height > 0) vidAr = now.width * now.pixelWidthHeightRatio / now.height;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyPlayerLayout() {
+        if (playerBox == null || rootView == null || feedPanel == null) return;
+        boolean vis = playerBox.getVisibility() == View.VISIBLE;
+        boolean land = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int lm = lmode();
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) playerBox.getLayoutParams();
+        View decor = getWindow().getDecorView();
+        boolean wantSys = vis && (fullscreen || land) && !inPipMode;
+        if (wantSys) {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            sysHidden = true;
+        } else if (sysHidden) {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            sysHidden = false;
+        }
+        if (!vis) {
+            setChrome(true);
+            playerActions.setVisibility(View.GONE);
+            feedHandle.setVisibility(View.GONE);
+            feedPanel.setVisibility(View.GONE);
+            rootView.setPadding(dp(8), dp(28), dp(8), dp(8));
+            return;
+        }
+        if (inPipMode || fullscreen || land) {
+            setChrome(false);
+            playerActions.setVisibility(View.GONE);
+            feedHandle.setVisibility(View.GONE);
+            feedPanel.setVisibility(View.GONE);
+            rootView.setPadding(0, 0, 0, 0);
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            playerBox.setLayoutParams(lp);
+            return;
+        }
+        rootView.setPadding(0, dp(28), 0, 0);
+        setChrome(lm == 1);
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        float frac = lm == 0 ? 0.62f : lm == 1 ? 0.42f : 0.32f;
+        int maxH = (int) (dm.heightPixels * frac);
+        int h = (int) (dm.widthPixels / vidAr);
+        h = Math.max(Math.min(h, maxH), Math.min(dp(160), maxH));
+        lp.height = h;
+        playerBox.setLayoutParams(lp);
+        playerActions.setVisibility(lm == 1 && current != null ? View.VISIBLE : View.GONE);
+        boolean open = lm == 2 || (lm == 0 && panelOpen);
+        feedHandle.setVisibility(lm == 1 ? View.GONE : View.VISIBLE);
+        feedHandle.setText((open ? "\u25BC Feed  /  \u0627\u0644\u0641\u064A\u062F" : "\u25B2 Feed  /  \u0627\u0644\u0641\u064A\u062F"));
+        feedPanel.setVisibility(open ? View.VISIBLE : View.GONE);
+        if (open) refreshPanelData();
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        applyPlayerLayout();
     }
 
     private void handleIntent() {
@@ -761,7 +1004,10 @@ public class MainActivity extends Activity {
                 final StreamInfo s = StreamInfo.getInfo(ServiceList.YouTube, url);
                 runOnUiThread(() -> startPlayer(s));
             } catch (Throwable e) {
-                runOnUiThread(() -> status.setText("Could not load: " + e));
+                runOnUiThread(() -> {
+                    status.setText("Could not load: " + e);
+                    Toast.makeText(this, "Could not load: " + e, Toast.LENGTH_LONG).show();
+                });
             }
         });
     }
@@ -917,8 +1163,9 @@ public class MainActivity extends Activity {
         playerChan.setText(s.getUploaderName() == null || s.getUploaderName().isEmpty() ? "" : "\u2197 " + s.getUploaderName());
         refreshToolbar();
         addHistory(Vid.of(s));
+        hookVideoSize();
         playerBox.setVisibility(View.VISIBLE);
-        playerActions.setVisibility(View.VISIBLE);
+        applyPlayerLayout();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         status.setText("Playing (" + how + "): " + s.getName());
     }
@@ -951,6 +1198,7 @@ public class MainActivity extends Activity {
             releasePlayer();
             playerBox.setVisibility(View.GONE);
             playerActions.setVisibility(View.GONE);
+            applyPlayerLayout();
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } else if (mode != 0) {
             setMode(0);
@@ -2703,27 +2951,10 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     private void toggleFullscreen() {
         fullscreen = !fullscreen;
-        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) playerBox.getLayoutParams();
-        if (fullscreen) {
-            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            for (View v : chrome) v.setVisibility(View.GONE);
-            if (dlBar != null) dlBar.setVisibility(View.GONE);
-            playerActions.setVisibility(View.GONE);
-            lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
-                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
-            ovFs.setText("Exit full");
-        } else {
-            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-            for (View v : chrome) v.setVisibility(View.VISIBLE);
-            if (dlBar != null) dlBar.setVisibility(mode == 4 ? View.VISIBLE : View.GONE);
-            playerActions.setVisibility(View.VISIBLE);
-            lp.height = dp(240);
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
-            ovFs.setText("Full");
-        }
-        playerBox.setLayoutParams(lp);
+        setRequestedOrientation(fullscreen ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        ovFs.setText(fullscreen ? "Exit full" : "Full");
+        applyPlayerLayout();
     }
 
     private void showCastDialog() {
