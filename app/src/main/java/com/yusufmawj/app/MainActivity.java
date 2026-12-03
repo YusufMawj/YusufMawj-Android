@@ -823,12 +823,14 @@ public class MainActivity extends Activity {
                 swipeHost.configure(prefs.getInt("sb_dist_pct", 30) / 100f, prefs.getInt("sb_vel_dp", 800));
                 if (fullscreen || playerBox == null) return false;
                 if (playerBox.getVisibility() == View.VISIBLE) {
-                    // never start on the video area: seeking, controls and swipe-between-videos stay as they were
+                    // on the video area only a swipe that starts at a screen edge goes back, so seeking, controls and
+                    // swipe-between-videos stay as they were; everywhere else on the screen a swipe goes back
                     int[] loc = new int[2];
                     playerBox.getLocationOnScreen(loc);
                     float x = ev.getRawX(), y = ev.getRawY();
                     boolean onVideo = x >= loc[0] && x <= loc[0] + playerBox.getWidth() && y >= loc[1] && y <= loc[1] + playerBox.getHeight();
-                    return !onVideo;
+                    if (!onVideo) return true;
+                    return x <= dp(32) || x >= getResources().getDisplayMetrics().widthPixels - dp(32);
                 }
                 return mode != 0;
             }

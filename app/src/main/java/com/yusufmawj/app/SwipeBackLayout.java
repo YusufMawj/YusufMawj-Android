@@ -124,7 +124,7 @@ final class SwipeBackLayout extends FrameLayout {
     private boolean claim(MotionEvent ev) {
         float dx = ev.getX() - downX, dy = ev.getY() - downY;
         float ax = Math.abs(dx), ay = Math.abs(dy);
-        if (ax > slop && ax > ay * 1.2f) {
+        if (ax > slop && ax >= ay * 0.8f) {
             state = DRAG;
             sign = dx > 0 ? 1 : -1;
             originX = ev.getX();
@@ -132,7 +132,8 @@ final class SwipeBackLayout extends FrameLayout {
             beginDrag();
             return true;
         }
-        if (ay > slop && ay > ax * 1.2f || ay > slop * 3 || ax > slop * 3) {
+        // a thumb swipe starts with some vertical wobble, so only lock to the list once it is clearly vertical
+        if (ay > slop * 2 && ay > ax * 1.6f || ay > slop * 6 || ax > slop * 6) {
             state = IGNORE;
         }
         return false;
