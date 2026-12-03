@@ -3700,10 +3700,11 @@ public class MainActivity extends Activity {
     /** Meta line: "125K views  \u2022  3 days ago"; views hidden when unavailable. */
     private String metaFor(Vid it, boolean noUploader) {
         StringBuilder sb = new StringBuilder();
-        if (it.views >= 0) sb.append(Vid.fmtViews(it.views, "ar".equals(contentLang())));
+        androidx.core.text.BidiFormatter bf = androidx.core.text.BidiFormatter.getInstance("ar".equals(contentLang()));
+        if (it.views >= 0) sb.append(bf.unicodeWrap(Vid.fmtViews(it.views, "ar".equals(contentLang()))));
         if (it.when != null && !it.when.isEmpty()) {
             if (sb.length() > 0) sb.append("  \u2022  ");
-            sb.append(it.when);
+            sb.append(bf.unicodeWrap(it.when));
         }
         if (sb.length() == 0) return "";
         return noUploader ? sb.toString() : "  \u2022  " + sb;
@@ -3788,6 +3789,7 @@ public class MainActivity extends Activity {
             final String chu = it.chUrl;
             up.setText(upName);
             up.setVisibility(upName.isEmpty() ? View.GONE : View.VISIBLE);
+            sub.setTextDirection("ar".equals(contentLang()) ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
             sub.setText(metaFor(it, upName.isEmpty()));
             boolean link = !plain && chu != null && !chu.isEmpty();
             up.setTextColor(link ? Color.parseColor("#8AB4F8") : Color.LTGRAY);
