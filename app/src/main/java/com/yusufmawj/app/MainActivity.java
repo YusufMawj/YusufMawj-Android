@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
     private final ExecutorService io = Executors.newFixedThreadPool(4);
     private EditText input;
     private ListView list;
+    private SwipeBackLayout swipeHost;
     private TextView status;
     private FrameLayout playerBox;
     private PlayerView playerView;
@@ -571,8 +572,20 @@ public class MainActivity extends Activity {
         dlProgress.setVisibility(View.GONE);
         dlBar.addView(dlProgress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
         root.addView(dlBar);
-        root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        chrome.add(list);
+        swipeHost = new SwipeBackLayout(this, list, new SwipeBackLayout.Host() {
+            @Override
+            public boolean canSwipe() {
+                swipeHost.configure(prefs.getInt("sb_dist_pct", 30) / 100f, prefs.getInt("sb_vel_dp", 800));
+                return mode == 1 && playerBox != null && !fullscreen;
+            }
+
+            @Override
+            public void onSwipeBack() {
+                setMode(0);
+            }
+        });
+        root.addView(swipeHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        chrome.add(swipeHost);
 
         playerBox = new FrameLayout(this);
         playerBox.setVisibility(View.GONE);

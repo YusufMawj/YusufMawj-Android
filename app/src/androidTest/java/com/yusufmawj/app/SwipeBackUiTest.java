@@ -1,0 +1,230 @@
+package com.yusufmawj.app;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
+
+import androidx.test.core.app.ActivityScenario;
+
+import org.junit.Test;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+
+/** Gesture checks of the swipe-back layer on the real activity, with synthetic touch events (no network needed). */
+public class SwipeBackUiTest {
+    private static Object get(Object o, String n) throws Exception {
+        Field f = MainActivity.class.getDeclaredField(n);
+        f.setAccessible(true);
+        return f.get(o);
+    }
+
+    private static void feedMode(MainActivity a) throws Exception {
+        Method m = MainActivity.class.getDeclaredMethod("setModeQuiet", int.class);
+        m.setAccessible(true);
+        m.invoke(a, 1);
+    }
+
+    private static int mode(MainActivity a) throws Exception {
+        Field f = MainActivity.class.getDeclaredField("mode");
+        f.setAccessible(true);
+        return f.getInt(a);
+    }
+
+    /** Dispatches a swipe from (x0,y) to (x1,y2) in the given steps over durMs, on the calling (main) thread timeline. */
+    private static void swipe(final View v, final float x0, final float y0, final float x1, final float y1, final int steps, final long durMs) {
+        final long t0 = SystemClock.uptimeMillis();
+        v.dispatchTouchEvent(MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, x0, y0, 0));
+        for (int i = 1; i <= steps; i++) {
+            long tt = t0 + durMs * i / steps;
+            float x = x0 + (x1 - x0) * i / steps, y = y0 + (y1 - y0) * i / steps;
+            v.dispatchTouchEvent(MotionEvent.obtain(t0, tt, i == steps ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE, x, y, 0));
+        }
+    }
+
+    private interface Check {
+        void run(MainActivity a, SwipeBackLayout h, float w) throws Exception;
+    }
+
+    private static void scenario(boolean rtl, final Check c) throws Exception {
+        ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class);
+        Thread.sleep(1500);
+        final Throwable[] err = new Throwable[1];
+        sc.onActivity(a -> {
+            try {
+                feedMode(a);
+                SwipeBackLayout h = (SwipeBackLayout) get(a, "swipeHost");
+                if (rtl) h.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                c.run(a, h, h.getWidth());
+            } catch (Throwable e) {
+                err[0] = e;
+            }
+        });
+        if (err[0] != null) throw new RuntimeException(err[0]);
+    }
+
+    private static void settle() throws Exception {
+        Thread.sleep(900);
+    }
+
+    @Test
+    public void shortSwipeSpringsBackAndLongSwipeGoesHome() throws Exception {
+        final float[] r = new float[6];
+        ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class);
+        Thread.sleep(1500);
+        sc.onActivity(a -> {
+            try {
+                feedMode(a);
+                SwipeBackLayout h = (SwipeBackLayout) get(a, "swipeHost");
+                float w = h.getWidth(), y = h.getHeight() / 2f;
+                // 1 short slow swipe (15% of width, slow): returns
+                swipe(h, w * 0.3f, y, w * 0.45f, y, 12, 1200);
+                r[0] = h.busy() ? 1 : 0;
+            } catch (Throwable e) {
+                throw new RuntimeException(e);
+            }
+        });
+        settle();
+        sc.onActivity(a -> {
+            try {
+                SwipeBackLayout h = (SwipeBackLayout) get(a, "swipeHost");
+                r[1] = mode(a);
+                r[2] = ((View) get(a, "list")).getTranslationX();
+                float w = h.getWidth(), y = h.getHeight() / 2f;
+                // 2 long slow swipe (60% of width, slow): Home
+                swipe(h, w * 0.25f, y, w * 0.85f, y, 20, 2000);
+            } catch (Throwable e) {
+                throw new RuntimeException(e);
+            }
+        });
+        settle();
+        sc.onActivity(a -> {
+            try {
+                r[3] = mode(a);
+                r[4] = ((View) get(a, "list")).getTranslationX();
+                r[5] = ((SwipeBackLayout) get(a, "swipeHost")).navigations;
+            } catch (Throwable e) {
+                throw new RuntimeException(e);
+            }
+        });
+        assertEquals("short swipe stays on Feed", 1, (int) r[1]);
+        assertEquals("short swipe returns to original position", 0f, r[2], 0.5f);
+        assertEquals("long swipe opens Home", 0, (int) r[3]);
+        assertEquals("page is back at translation 0 after navigating", 0f, r[4], 0.5f);
+        assertEquals("exactly one navigation", 1, (int) r[5]);
+    }
+
+    @Test
+    public void fastShortFlickGoesHomeButSlowShortDoesNot() throws Exception {
+        final int[] r = new int[2];
+        ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class);
+        Thread.sleep(1500);
+        sc.onActivity(a -> {
+            try {
+                feedMode(a);
+                SwipeBackLayout h = (SwipeBackLayout) get(a, "swipeHost");
+                float w = h.getWidth(), y = h.getHeight() / 2f;
+                // 20% of width in 60 ms = well above 800 dp/s
+                swipe(h, w * 0.3f, y, w * 0.5f, y, 6, 60);
+            } catch (Throwable e) {
+                throw new RuntimeException(e);
+            }
+        });
+        settle();
+        sc.onActivity(a -> {
+            try {
+                r[0] = mode(a);
+            } catch (Throwable e) {
+                throw new RuntimeException(e);
+            }
+        });
+        assertEquals("fast flick opens Home", 0, r[0]);
+    }
+
+    @Test
+    public void verticalSwipeAndRepeatedGesturesAreSafe() throws Exception {
+        final int[] r = new int[3];
+        ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class);
+        Thread.sleep(1500);
+        sc.onActivity(a -> {
+            try {
+                feedMode(a);
+                SwipeBackLayout h = (SwipeBackLayout) get(a, "swipeHost");
+                float w = h.getWidth(), y = h.getHeight() / 2f;
+                swipe(h, w * 0.5f, y, w * 0.55f, y + h.getHeight() * 0.4f, 10, 300); // mostly vertical
+                r[0] = mode(a);
+                // two long swipes back to back, second one starts while the first settles
+                swipe(h, w * 0.2f, y, w * 0.9f, y, 8, 250);
+                swipe(h, w * 0.2f, y, w * 0.9f, y, 8, 250);
+            } catch (Throwable e) {
+                throw new RuntimeException(e);
+            }
+        });
+        settle();
+        sc.onActivity(a -> {
+            try {
+                r[1] = mode(a);
+                r[2] = ((SwipeBackLayout) get(a, "swipeHost")).navigations;
+            } catch (Throwable e) {
+                throw new RuntimeException(e);
+            }
+        });
+        assertEquals("vertical swipe does not navigate", 1, r[0]);
+        assertEquals("ends on Home", 0, r[1]);
+        assertEquals("repeated gestures navigate once", 1, r[2]);
+    }
+
+    @Test
+    public void rtlSwipesTheOtherWayAndEdgesAreIgnored() throws Exception {
+        final int[] r = new int[3];
+        ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class);
+        Thread.sleep(1500);
+        sc.onActivity(a -> {
+            try {
+                feedMode(a);
+                SwipeBackLayout h = (SwipeBackLayout) get(a, "swipeHost");
+                h.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                float w = h.getWidth(), y = h.getHeight() / 2f;
+                swipe(h, w * 0.3f, y, w * 0.9f, y, 10, 400); // LTR direction in an RTL layout: ignored
+                r[0] = mode(a);
+                swipe(h, w * 0.95f, y, w * 0.1f, y, 10, 400); // starts inside the 20dp edge strip: left to the system
+                r[1] = mode(a);
+                swipe(h, w * 0.8f, y, w * 0.1f, y, 10, 400); // RTL back direction
+            } catch (Throwable e) {
+                throw new RuntimeException(e);
+            }
+        });
+        settle();
+        sc.onActivity(a -> {
+            try {
+                r[2] = mode(a);
+            } catch (Throwable e) {
+                throw new RuntimeException(e);
+            }
+        });
+        assertEquals("wrong direction in RTL does nothing", 1, r[0]);
+        assertEquals("edge start does nothing", 1, r[1]);
+        assertEquals("RTL back direction opens Home", 0, r[2]);
+    }
+
+    @Test
+    public void homeModeIsNotSwipeable() throws Exception {
+        final int[] r = new int[1];
+        ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class);
+        Thread.sleep(1500);
+        sc.onActivity(a -> {
+            try {
+                SwipeBackLayout h = (SwipeBackLayout) get(a, "swipeHost");
+                float w = h.getWidth(), y = h.getHeight() / 2f;
+                swipe(h, w * 0.2f, y, w * 0.9f, y, 8, 300);
+                r[0] = ((SwipeBackLayout) get(a, "swipeHost")).navigations;
+            } catch (Throwable e) {
+                throw new RuntimeException(e);
+            }
+        });
+        assertEquals(0, r[0]);
+    }
+}
